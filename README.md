@@ -15,7 +15,8 @@ Cardist is a small, dynamically typed scripting language for describing turn-bas
 - Host language: Go (version pinned in `go.mod`, currently 1.27.0)
 - Version metadata: go.mod
 - Build: `./build.sh`
-A fresh clone needs the Go version in `go.mod` (or newer) on PATH; no other dependencies.
+A fresh clone needs the Go version in `go.mod` (or newer) on PATH. `./build.sh` and `./run` require Bash. On Windows, run them from Git Bash.
+
 ## Running it
 
 | Command | What it does |
@@ -34,9 +35,13 @@ A fresh clone needs the Go version in `go.mod` (or newer) on PATH; no other depe
 | 66 | file could not be read/opened |
 | 70 | the file parsed, evaluation started, and a runtime error stopped it (e.g. `"a" - 1`, `1 / 0`) |
 
+### Showcase
+
+Run `./run examples/enemy_ai.crd` after building. The fight cycles through enemy moves with a closure, chooses the player's response, and uses recursion to calculate poison damage.
+
 ## File extension
 
-`.crd` — must match the `ext` field in every `tests/lab*/manifest.json`.
+`.crd` — must match the `ext` field in `tests/lab*/manifest.json`. Lab 0 is the exception and uses `.src`.
 
 ## Lexical structure
 ### Token list
@@ -466,10 +471,11 @@ Strings are single-line so an unterminated string is caught at the end of its ow
 | tests/lab4 | Context | inline | none |
 | tests/lab5 | Functions | inline | none |
 
+Use the checked-in harness with `python3 run_tests.py tests/labN`, where `N` is 0 through 5.
+
 Run locally with:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/WhiteLicorice/cmsc-124-harness/v1.1/run_tests.py -o run_tests.py
 ./build.sh
 python3 run_tests.py tests/lab0
 python3 run_tests.py tests/lab1
@@ -477,11 +483,13 @@ python3 run_tests.py tests/lab2
 python3 run_tests.py tests/lab3
 python3 run_tests.py tests/lab4
 python3 run_tests.py tests/lab5
+./tests/repl_block_error.sh
 ```
 
-Lab 3 uses inline `// expect: value`, `// expect error: message` (exit 65), and `// expect runtime error: message` (exit 70). Error annotations contain message text without line prefixes. Keep one error annotation per file. To verify an assertion is active, temporarily change an expected value, confirm the harness fails, restore it, and rerun. CI runs all six folders (lab0 through lab5)
-```
-### Inline annotations (Labs 3 and 4)
+Lab 3 uses inline `// expect: value`, `// expect error: message` (exit 65), and `// expect runtime error: message` (exit 70). Error annotations contain message text without line prefixes. Keep one error annotation per file. To verify an assertion is active, temporarily change an expected value, confirm the harness fails, restore it, and rerun. CI runs all six folders (lab0 through lab5) and the REPL regression script.
+
+### Inline annotations (Labs 3–5)
+
 tests/lab4 runs plain ./run <file>, no flag.
 
 `tests/lab3` uses inline mode with `comment_prefix: "//"`. Each test file holds the program and its expectations:
@@ -550,22 +558,25 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 | Lab 1 | Scanner, initial keyword list, token format frozen. |
 | Lab 2 | Parser and AST: expression grammar with precedence, `--parse` output format, syntax errors (exit 65). |
 | Lab 3 | Evaluator: `--eval`, value printing rules, truthiness, runtime errors (exit 70), division by zero is an error. REPL prints values. |
-| Lab 4 | Statements and state: `print` and expression statements, `var` declarations, variable lookup, assignment with parse-time target check. Plain `./run <file>` executes a script. Syntax errors recover at statement boundaries; all are reported before exit 65. |
-| Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, short-circuit `and`/`or`, function calls with arity checks, native functions `clock` and `str`, runtime error `Stack overflow.` past 1000 nested calls. |
+| Lab 4 | Statements and state: `print` and expression statements, `var` declarations, variable lookup, assignment with parse-time target check. Plain `./run <file>` executes a script. The parser attempts to recover at statement boundaries before exit 65. |
+| Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, tests for short-circuit `and`/`or`, function calls with arity checks, native functions `clock` and `str`, runtime error `Stack overflow.` past 1000 nested calls. |
+| Lab 5 audit | Aligned the README with the interpreter, documented the showcase and test commands, and added coverage for live closure lookup and REPL recovery after a failed function call. |
 
 ## Bug log
 
 | Bug | What broke | Fix |
 |---|---|---|
 | Rejected files leaked partial output | Tokens printed to stdout as scanning happened, so a rejected file still showed partial tokens before the error — violated "nothing about a rejected file belongs on stdout" | Buffer all tokens, only flush to stdout if the scan succeeded |
-| `HadError`/`ErrorFound` unexported | Method named `errorFound()` (lowercase) — the `main` package couldn't call it; compile error | Capitalized to `ErrorFound()` |
-| Missing `reader.Err()` check | REPL's `bufio.Scanner` loop never distinguished normal EOF from an actual stdin read failure | Added the check; exit code `1` on a genuine read error |
+| `HadError`/`ErrorFound` visibility | The scanner initially exposed no error status to the `main` package | Added the exported `ErrorFound()` method (`2c3e84f`) |
+| Missing `reader.Err()` check | The `bufio.Scanner` loop alone cannot distinguish normal EOF from an actual stdin read failure | Added the check with the REPL (`b3c1351`); exit code `1` on a genuine read error |
 | `TokenType.String()` missing 8 cases | `print`, `return`, `for`, `function`/`func`, `break`, `continue`, `elseif`, `switch` all printed `type=UNKNOWN` despite being correctly recognized as keywords internally | Added the missing `case` statements |
-| `operators.expected` CRLF mismatch | `.expected` file saved with `\r\n`; the program only ever emits `\n` — byte-for-byte mismatch in the test harness | Re-saved LF-only; added `.gitattributes` (`* text=auto eol=lf`) so it can't recur |
-| `tests/lab0` regression | Rewriting `main.go` for `--tokenize` accidentally hijacked plain `./run <file>` to always reject with "not implemented until Lab 4," breaking Lab 0's original echo-the-file contract | Split into `runEcho()` (Lab 0's placeholder) vs `runFile()` (Lab 1's real scanning) — both now coexist |
+| `operators.expected` CRLF mismatch | CRLF in an `.expected` file can differ from the interpreter's LF output in a byte-for-byte comparison | Added `.gitattributes` (`* text=auto eol=lf`) to normalize line endings (`806d67d`) |
+| `tests/lab0` regression | Rewriting `main.go` for `--tokenize` accidentally hijacked plain `./run <file>` to always reject with "not implemented until Lab 4," breaking Lab 0's original echo-the-file contract | Split into `runEcho()` (Lab 0's placeholder) vs `runFile()` (Lab 1's real scanning). Lab 4 replaced `runEcho()` with script execution |
 | Keywords table broken Markdown | Table split into two blocks mid-document with no header/separator on the second half, plus a duplicated `or` row | Merged into one continuous table |
 | README/scanner drift on strings | README said strings can't span lines; scanner allowed it and incremented the line counter in two places | Scanner now rejects a newline inside a string; only `scanToken` counts lines |
 | Error message drift | README showed `Unexpected character '$'.`; scanner printed `Unexpected character: $` | Scanner message now matches the README; multi-byte characters reported once |
 | REPL printed the wrong thing for Lab 1 | REPL printed parse trees instead of tokens | `replParses` switch in `main.go`; Lab 1 setting prints tokens |
-| README/parser drift on statement terminator | README said "Statement terminator: none"; `Parser.Parse()` requires `;` after every expression for `--parse` | Documented the split: none at the scanner level, `;` required for `--parse`'s expression-splitting rule |
-| README claimed `=` was parsed | Operators table listed assignment at precedence 1 with no caveat; `parser.go` has no assignment rule (`expression` calls `or` directly) | Noted in the table that `=` is scanned/reserved but deferred until variable statements exist |
+| README/parser drift on statement terminator | README said "Statement terminator: none"; `Parser.Parse()` then required `;` after every expression for `--parse` | Documented the split: none at the scanner level, `;` originally required for `--parse`'s expression-splitting rule. Semicolons became optional in expression mode (`4b9e82d`) |
+| README claimed `=` was parsed | Operators table listed assignment at precedence 1 with no caveat; `parser.go` had no assignment rule (`expression` called `or` directly) | Noted in the table that `=` is scanned/reserved but deferred until variable statements exist |
+| Parsing stopped at the first bad statement | Early script parsing stopped when a declaration set the error flag. | Added synchronization in `declaration()` (`d856aa4`) and tracked block depth while parsing nested blocks (`3554ce9`). |
+| Runaway recursion | Calls had no interpreter-level depth limit. | Added an active-call limit that reports `Stack overflow.` (`4f98885`). |
