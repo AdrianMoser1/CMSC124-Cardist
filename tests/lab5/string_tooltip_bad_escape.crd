@@ -1,0 +1,1 @@
+print "invalid \q"; // expect error: Invalid string escape "\\q".

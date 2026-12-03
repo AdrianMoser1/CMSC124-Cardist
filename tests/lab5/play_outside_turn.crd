@@ -1,0 +1,4 @@
+card Strike { cost = 1; effect {} }
+var strike = addCard(player, Strike);
+draw(player, 1);
+play(player, strike, enemy); // expect runtime error: Can only play cards during a turn.

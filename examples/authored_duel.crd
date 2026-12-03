@@ -1,0 +1,28 @@
+var damage = 6;
+
+card Jab {
+    cost = 1;
+    effect { deal(target, damage); }
+}
+
+enemy Guard {
+    hp = 8;
+    intent { block(actor, 2); deal(target, 3); }
+}
+
+summon(Guard);
+var first = addCard(player, Jab);
+var second = addCard(player, Jab);
+
+turn {
+    runIntent(enemy, player);
+    draw(player, 2);
+    saveCombat("opening hand");
+    play(player, first, enemy);
+    restoreCombat("opening hand");
+    play(player, first, enemy);
+    play(player, second, enemy);
+    print "Jab deals ${damage} damage.";
+}
+
+print enemy;

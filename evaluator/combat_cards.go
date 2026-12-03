@@ -2,16 +2,18 @@ package evaluator
 
 import (
 	"cardist/parser"
+	"cardist/scanner"
 	"fmt"
 	"math"
 	"slices"
 )
 
-// Card represents one physical copy, so two cards with the same name can be banished separately.
+// Card holds an immutable definition; each copy in the deck has its own identity.
 type Card struct {
-	name   string
-	cost   float64
-	effect *UserFunction
+	name      string
+	cost      float64
+	effect    *UserFunction
+	usesActor bool
 }
 
 func (c *Card) String() string {
@@ -19,15 +21,27 @@ func (c *Card) String() string {
 }
 
 func (e *Evaluator) defineCard(stmt *parser.CardStmt) error {
-	cost, err := e.evaluateCombatField(stmt.Cost, "Cost")
+	label, site := "Cost", stmt.Cost.Name
+	if stmt.Name.Type == scanner.TOKEN_IDENTIFIER {
+		label, site = "Card cost", stmt.Name
+	}
+	cost, err := e.evaluateCombatFieldAt(stmt.Cost, label, site)
 	if err != nil {
 		return err
 	}
-	card := Card{name: stmt.Name.Literal.(string), cost: cost}
+	name := stmt.Name.Lexeme
+	if stmt.Name.Type == scanner.TOKEN_STRING {
+		name = stmt.Name.Literal.(string)
+	}
+	card := Card{name: name, cost: cost, usesActor: stmt.Name.Type == scanner.TOKEN_IDENTIFIER}
 	if stmt.Effect != nil {
 		card.effect = &UserFunction{decl: stmt.Effect, closure: e.env}
 	}
-	e.cards[card.name] = card
+	if stmt.Name.Type == scanner.TOKEN_IDENTIFIER {
+		e.env.Define(name, &card)
+	} else {
+		e.cards[name] = card
+	}
 	return nil
 }
 
@@ -50,6 +64,7 @@ func (e *Evaluator) addCards(pile *[]*Card, nameValue, count any) float64 {
 		cards = append(cards, &card)
 	}
 	*pile = cards
+	e.recordCombat("add-cards", "added %g copies of %s", amount, name)
 	return amount
 }
 
@@ -80,15 +95,25 @@ func init() {
 		owner := e.combatTarget(args[0])
 		card := e.combatCard(args[1])
 		index := slices.Index(owner.hand, card)
-		if index < 0 || card.cost > *energy {
+		if index < 0 {
+			e.recordCombat("play-denied", "%s cannot play %s because it is absent from the hand", owner.name, card.name)
+			return false
+		}
+		if card.cost > *energy {
+			e.recordCombat("play-denied", "%s has too little energy to play %s (cost %g, energy %g)", owner.name, card.name, card.cost, *energy)
 			return false
 		}
 		target := e.combatTarget(args[2])
 		*energy -= card.cost
 		// shortcut: played cards leave the hand, no discard pile yet.
 		owner.hand = slices.Delete(owner.hand, index, index+1)
+		e.recordCombat("play", "%s played %s on %s (%g energy left)", owner.name, card.name, target.name, *energy)
 		if card.effect != nil {
-			e.call(card.effect, []any{target}, e.callSite)
+			args := []any{target}
+			if card.usesActor {
+				args = []any{owner, target}
+			}
+			e.call(card.effect, args, e.callSite)
 		}
 		return true
 	}}
@@ -100,6 +125,7 @@ func init() {
 		target.hand = append(target.hand, target.deck[:moved]...)
 		clear(target.deck[:moved])
 		target.deck = target.deck[moved:]
+		e.recordCombat("draw", "%s drew %d of %g requested cards (hand %d, draw pile %d)", target.name, moved, amount, len(target.hand), len(target.deck))
 		return float64(moved)
 	}}
 
@@ -121,9 +147,11 @@ func init() {
 		card := e.combatCard(args[1])
 		index := slices.Index(target.hand, card)
 		if index < 0 {
+			e.recordCombat("banish-denied", "%s cannot banish %s from outside its hand", target.name, card.name)
 			return false
 		}
 		target.hand = slices.Delete(target.hand, index, index+1)
+		e.recordCombat("banish", "%s banished %s", target.name, card.name)
 		return true
 	}}
 }

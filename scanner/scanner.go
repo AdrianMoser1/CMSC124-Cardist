@@ -234,6 +234,10 @@ func (t Token) String() string {
 	literalStr := "null"
 	if t.Literal != nil { //will return as it is if it has value
 		literalStr = fmt.Sprintf("%v", t.Literal)
+		if t.Type == TOKEN_STRING {
+			quoted := strconv.Quote(literalStr)
+			literalStr = quoted[1 : len(quoted)-1]
+		}
 	}
 	return fmt.Sprintf("Token(type=%s, lexeme=%s, literal=%s, line=%d)", t.Type, t.Lexeme, literalStr, t.Line)
 }
@@ -361,29 +365,6 @@ func (s *Scanner) number() {
 		return
 	}
 	s.addTokenWithLiteral(TOKEN_NUMBER, value)
-}
-
-// string consumes up to the closing quote. Cardist strings may not span
-// lines (see README): hitting a newline before the closing quote is an
-// "Unterminated string." error. The newline itself is deliberately NOT
-// consumed here, so scanToken() stays the only place that increments s.line.
-// The literal value of the string excludes the bordering quotes.
-func (s *Scanner) string() {
-	for s.peek() != '"' && s.peek() != '\n' && !s.isAtEnd() {
-		s.advance()
-	}
-
-	if s.isAtEnd() || s.peek() == '\n' {
-		s.reportError(s.line, "Unterminated string.")
-		return
-	}
-
-	// Consume closing quote
-	s.advance()
-
-	// Extract literal value (excluding outer quotes)
-	value := s.source[s.start+1 : s.current-1]
-	s.addTokenWithLiteral(TOKEN_STRING, value)
 }
 
 // Main scanner feature

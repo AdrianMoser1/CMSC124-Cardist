@@ -1,0 +1,23 @@
+enemy "Dummy" { hp 20; }
+if (true) card "Note" { cost 0; }
+create(player, "Note", 1);
+print hand(player, 0); // expect: <card Note cost=0>
+effect "Poison" (target, amount) { deal(target, amount); }
+artifact "Ward" { effect(owner) { block(owner, 2); } }
+elixir "Spark" { effect(target) { deal(target, 1); } }
+
+obtain(player, "Ward");
+obtain(player, "Spark");
+apply(enemy, "Poison", 2);
+saveCombat("opening");
+apply(enemy, "Poison", 3);
+use(player, "Spark", enemy);
+turn {}
+restoreCombat("opening");
+print enemy; // expect: <Dummy hp=20 block=0>
+print stacks(enemy, "Poison"); // expect: 2
+print obtain(player, "Ward"); // expect: false
+print use(player, "Spark", enemy); // expect: true
+print use(player, "Spark", enemy); // expect: false
+turn { print player; } // expect: <player hp=80 block=2>
+print enemy; // expect: <Dummy hp=17 block=0>

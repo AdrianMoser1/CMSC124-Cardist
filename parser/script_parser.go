@@ -36,6 +36,9 @@ func (p *Parser) declaration() Stmt {
 		stmt = p.varDeclaration()
 	} else if p.match(scanner.TOKEN_FUNC) {
 		stmt = p.funDeclaration()
+	} else if p.check(scanner.TOKEN_ENEMY) && p.tokens[p.current+1].Type == scanner.TOKEN_IDENTIFIER {
+		p.advance()
+		stmt = p.enemyDeclaration()
 	} else {
 		stmt = p.statement()
 	}
@@ -73,6 +76,10 @@ func (p *Parser) varDeclaration() Stmt {
 }
 
 func (p *Parser) statement() Stmt {
+	if !p.enterNesting(p.peek()) {
+		return nil
+	}
+	defer p.leaveNesting()
 	if p.match(scanner.TOKEN_IF) {
 		return p.ifStatement()
 	}

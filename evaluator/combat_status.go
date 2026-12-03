@@ -39,12 +39,13 @@ func (e *Evaluator) tickStatuses() {
 	for i, statuses := range pending {
 		target := e.combatants[i]
 		for _, status := range statuses {
-			if status.stacks == 0 {
+			if status.stacks == 0 || !slices.Contains(target.statuses, status) {
 				continue
 			}
 			effect := e.statusEffects[status.name]
+			e.recordCombat("status-tick", "%s ticked on %s with %g stacks", status.name, target.name, status.stacks)
 			e.call(effect, []any{target, status.stacks}, effect.decl.Name)
-			if status.stacks > 0 {
+			if status.stacks > 0 && slices.Contains(target.statuses, status) {
 				status.stacks--
 				if status.stacks == 0 {
 					index := slices.Index(target.statuses, status)
@@ -66,10 +67,12 @@ func init() {
 				panic(&RuntimeError{Token: e.callSite, Message: "Stack total is too large."})
 			}
 			status.stacks = total
+			e.recordCombat("apply", "%s now has %g stacks of %s", target.name, total, name)
 			return total
 		}
 		if amount > 0 {
 			target.statuses = append(target.statuses, &statusStack{name: name, stacks: amount})
+			e.recordCombat("apply", "%s gained %g stacks of %s", target.name, amount, name)
 		}
 		return amount
 	}}

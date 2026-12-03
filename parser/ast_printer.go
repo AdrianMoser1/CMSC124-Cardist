@@ -6,7 +6,9 @@ import (
 	"strings"
 )
 
-type AstPrinter struct{}
+type AstPrinter struct {
+	quoteStrings bool
+}
 
 func NewAstPrinter() *AstPrinter {
 	return &AstPrinter{}
@@ -52,7 +54,15 @@ func (p *AstPrinter) VisitLiteral(expr *LiteralExpr) any {
 	case bool:
 		return fmt.Sprintf("%t", v)
 	case string:
+		if p.quoteStrings {
+			return strconv.Quote(v)
+		}
 		return v
+	case fmt.Stringer:
+		if p.quoteStrings {
+			return strconv.Quote(v.String())
+		}
+		return v.String()
 	default:
 		return fmt.Sprintf("%v", v)
 	}

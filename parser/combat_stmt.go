@@ -2,6 +2,7 @@ package parser
 
 import (
 	"cardist/scanner"
+	"fmt"
 	"slices"
 )
 
@@ -62,16 +63,16 @@ type CombatItemStmt struct {
 func (*CombatItemStmt) stmtNode() {}
 
 func (p *Parser) playerDeclaration() Stmt {
-	fields, _ := p.combatFields(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_ENERGY)
+	fields, _ := p.combatFields(false, scanner.TOKEN_IDENTIFIER, scanner.TOKEN_ENERGY)
 	return &PlayerStmt{Fields: fields}
 }
 
 func (p *Parser) enemyDeclaration() Stmt {
-	name, err := p.consume(scanner.TOKEN_STRING, "Expect enemy name.")
+	name, err := p.definitionName("enemy")
 	if err != nil {
 		return nil
 	}
-	fields, intent := p.combatFields(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_INTENT)
+	fields, intent := p.combatFields(name.Type == scanner.TOKEN_IDENTIFIER, scanner.TOKEN_IDENTIFIER, scanner.TOKEN_INTENT)
 	stmt := &EnemyStmt{Name: name, Intent: intent}
 	if len(fields) > 0 {
 		stmt.HP = fields[0]
@@ -80,11 +81,11 @@ func (p *Parser) enemyDeclaration() Stmt {
 }
 
 func (p *Parser) cardDeclaration() Stmt {
-	name, err := p.consume(scanner.TOKEN_STRING, "Expect card name.")
+	name, err := p.definitionName("card")
 	if err != nil {
 		return nil
 	}
-	fields, effect := p.combatFields(scanner.TOKEN_COST, scanner.TOKEN_EFFECT)
+	fields, effect := p.combatFields(name.Type == scanner.TOKEN_IDENTIFIER, scanner.TOKEN_COST, scanner.TOKEN_EFFECT)
 	stmt := &CardStmt{Name: name, Effect: effect}
 	if len(fields) > 0 {
 		stmt.Cost = fields[0]
@@ -93,7 +94,7 @@ func (p *Parser) cardDeclaration() Stmt {
 }
 
 func (p *Parser) statusDeclaration() Stmt {
-	name, err := p.consume(scanner.TOKEN_STRING, "Expect effect name.")
+	name, err := p.staticName("Expect effect name.")
 	if err != nil {
 		return nil
 	}
@@ -113,11 +114,11 @@ func (p *Parser) statusDeclaration() Stmt {
 
 func (p *Parser) combatItemDeclaration() Stmt {
 	kind := p.previous()
-	name, err := p.consume(scanner.TOKEN_STRING, "Expect "+kind.Lexeme+" name.")
+	name, err := p.staticName("Expect " + kind.Lexeme + " name.")
 	if err != nil {
 		return nil
 	}
-	_, effect := p.combatFields(scanner.TOKEN_EFFECT)
+	_, effect := p.combatFields(false, scanner.TOKEN_EFFECT)
 	if p.panicMode {
 		return nil
 	}
@@ -130,7 +131,7 @@ func (p *Parser) combatItemDeclaration() Stmt {
 	return &CombatItemStmt{Kind: kind, Name: name, Effect: effect}
 }
 
-func (p *Parser) combatFields(allowed ...scanner.TokenType) ([]CombatField, *FunctionStmt) {
+func (p *Parser) combatFields(named bool, allowed ...scanner.TokenType) ([]CombatField, *FunctionStmt) {
 	if _, err := p.consume(scanner.TOKEN_LEFT_BRACE, "Expect '{' before combat fields."); err != nil {
 		return nil, nil
 	}
@@ -146,10 +147,19 @@ func (p *Parser) combatFields(allowed ...scanner.TokenType) ([]CombatField, *Fun
 		p.advance()
 		switch name.Type {
 		case scanner.TOKEN_EFFECT:
-			body = p.effectField(name)
+			if named {
+				body = p.functionBody(name, actionParams())
+			} else {
+				body = p.effectField(name)
+			}
 		case scanner.TOKEN_INTENT:
-			body = p.functionBody(name, nil)
+			var params []scanner.Token
+			if named {
+				params = actionParams()
+			}
+			body = p.functionBody(name, params)
 		default:
+			p.match(scanner.TOKEN_EQUAL)
 			value := p.expression()
 			if p.panicMode {
 				return nil, nil
@@ -178,4 +188,26 @@ func (p *Parser) effectField(name scanner.Token) *FunctionStmt {
 		return nil
 	}
 	return p.functionWithParams(name)
+}
+
+func (p *Parser) definitionName(kind string) (scanner.Token, error) {
+	if p.match(scanner.TOKEN_IDENTIFIER) {
+		return p.previous(), nil
+	}
+	return p.staticName("Expect " + kind + " name.")
+}
+
+func (p *Parser) staticName(message string) (scanner.Token, error) {
+	name, err := p.consume(scanner.TOKEN_STRING, message)
+	if err == nil {
+		if _, interpolated := name.Literal.(scanner.InterpolatedString); interpolated {
+			p.reportError(name, "Definition names must be plain strings.")
+			return name, fmt.Errorf("invalid definition name")
+		}
+	}
+	return name, err
+}
+
+func actionParams() []scanner.Token {
+	return []scanner.Token{{Lexeme: "actor"}, {Lexeme: "target"}}
 }

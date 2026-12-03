@@ -1,0 +1,5 @@
+card Invalid {
+    cost = -1;
+    effect {}
+}
+// expect runtime error: Card cost must be a whole number, zero or more.

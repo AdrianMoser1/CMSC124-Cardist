@@ -55,9 +55,21 @@ func (e *Evaluator) definePlayer(stmt *parser.PlayerStmt) error {
 }
 
 func (e *Evaluator) defineEnemy(stmt *parser.EnemyStmt) error {
-	hp, err := e.evaluateCombatField(stmt.HP, "HP")
+	label, site := "HP", stmt.HP.Name
+	if stmt.Name.Type == scanner.TOKEN_IDENTIFIER {
+		label, site = "Enemy HP", stmt.Name
+	}
+	hp, err := e.evaluateCombatFieldAt(stmt.HP, label, site)
 	if err != nil {
 		return err
+	}
+	if stmt.Name.Type == scanner.TOKEN_IDENTIFIER {
+		definition := &EnemyDefinition{name: stmt.Name.Lexeme, hp: hp}
+		if stmt.Intent != nil {
+			definition.intent = &UserFunction{decl: stmt.Intent, closure: e.env}
+		}
+		e.env.Define(definition.name, definition)
+		return nil
 	}
 	enemy := e.combatants[1]
 	enemy.name, enemy.hp, enemy.block = stmt.Name.Literal.(string), hp, 0
@@ -76,6 +88,10 @@ func (e *Evaluator) defineEnemy(stmt *parser.EnemyStmt) error {
 }
 
 func (e *Evaluator) evaluateCombatField(field parser.CombatField, label string) (float64, error) {
+	return e.evaluateCombatFieldAt(field, label, field.Name)
+}
+
+func (e *Evaluator) evaluateCombatFieldAt(field parser.CombatField, label string, token scanner.Token) (float64, error) {
 	if field.Value == nil {
 		return 0, nil
 	}
@@ -83,7 +99,7 @@ func (e *Evaluator) evaluateCombatField(field parser.CombatField, label string) 
 	if err != nil {
 		return 0, err
 	}
-	return combatWholeNumber(value, label, field.Name)
+	return combatWholeNumber(value, label, token)
 }
 
 func (e *Evaluator) combatTarget(value any) *Entity {
@@ -123,6 +139,7 @@ func init() {
 		lost := math.Min(target.hp, amount-absorbed)
 		target.block -= absorbed
 		target.hp -= lost
+		e.recordCombat("deal", "%s took %g HP damage (%g attempted, %g blocked), HP now %g", target.name, lost, amount, absorbed, target.hp)
 		return lost
 	}}
 
@@ -134,6 +151,7 @@ func init() {
 			panic(&RuntimeError{Token: e.callSite, Message: "Block total is too large."})
 		}
 		target.block = total
+		e.recordCombat("block", "%s gained %g block, block now %g", target.name, amount, total)
 		return total
 	}}
 }

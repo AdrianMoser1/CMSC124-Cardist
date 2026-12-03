@@ -13,6 +13,10 @@ func (*IfStmt) stmtNode() {}
 // ifStatement parses after `if`: "(" expression ")" statement ["else" statement].
 // A chained `elseif` is parsed as an `else` branch containing a nested `if`.
 func (p *Parser) ifStatement() Stmt {
+	if !p.enterNesting(p.previous()) {
+		return nil
+	}
+	defer p.leaveNesting()
 	if _, err := p.consume(scanner.TOKEN_LEFT_PAREN, "Expect '(' after 'if'."); err != nil {
 		return nil
 	}

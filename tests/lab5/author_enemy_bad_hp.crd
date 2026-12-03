@@ -1,0 +1,5 @@
+enemy Invalid {
+    hp = 2.5;
+    intent {}
+}
+// expect runtime error: Enemy HP must be a whole number, zero or more.

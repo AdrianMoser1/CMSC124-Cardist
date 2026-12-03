@@ -24,7 +24,10 @@ A fresh clone needs the Go version in `go.mod` (or newer) on PATH. `./build.sh` 
 | `./run <file>` | Executes a script. Only explicit print statements produce output. |
 | `./run --tokenize <file>` | Scans the file and prints its token stream. |
 | `./run --parse <file>` | Scans and parses the file, then prints its AST, one expression per line, in parenthesized prefix form. |
+| `./run --parse-script <file>` | Parses a full script and prints one parenthesized tree per top-level declaration or statement. |
 | `./run --eval <file>` | Scans, parses and evaluates the file, printing the value of each expression, one per line. |
+| `./run --trace-combat <file>` | Executes a script and explains combat actions on stderr. `print` still writes to stdout. |
+| `./run --battle-report <file>` | Executes a script and writes one JSON battle report on success. |
 | `./run` | Starts the REPL. One evaluator for the whole session, so variables persist. A line ending in `;` or `}` runs as statements, and a bare expression prints its value. A bad line prints its error on stderr and returns the prompt. |
 
 | Exit code | Meaning |
@@ -34,6 +37,7 @@ A fresh clone needs the Go version in `go.mod` (or newer) on PATH. `./build.sh` 
 | 65 | scanner or parser rejected the input (unterminated string, illegal character, or syntax error) |
 | 66 | file could not be read/opened |
 | 70 | the file parsed, evaluation started, and a runtime error stopped it (e.g. `"a" - 1`, `1 / 0`) |
+| 74 | the battle report could not be written |
 
 ### Showcase
 
@@ -133,12 +137,13 @@ All 34 keywords tokenize and have a role in the parser or evaluator. No keywords
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | `6`, `1.5` | Go float64 |
-| string | `"Strike"`, single line, no escapes yet | Go string |
+| string | `"Strike"`, `"Deals ${damage} damage"`, single source line | Go string |
 | boolean | `true`, `false` | Go bool |
 | nil | `nil` | Go nil interface |
 
 - Numbers: digits, optionally `.` followed by at least one digit. `.5` is not a number (the `.` is an illegal character) and `5.` scans as `5` followed by an illegal `.`.
 - Strings: must close on the same line. A newline before the closing quote is an `Unterminated string.` error. The lexeme keeps the quotes; the literal does not.
+- Strings accept `\"`, `\\`, `\n`, `\t`, and `\$`. `${name}` looks up a binding in the current scope when the literal runs and formats its value like `str`. An undefined name is a runtime error. Write `\${name}` to keep a placeholder literal.
 
 ### Identifiers
 
@@ -214,7 +219,7 @@ Cardist's script and expression grammar, in the textbook's `*`/`?`/`|` shorthand
 
 ```
 script      → declaration* EOF
-declaration → funDecl | varDecl | statement
+declaration → funDecl | varDecl | enemyDecl | statement
 funDecl     → "func" IDENTIFIER "(" parameters? ")" block
 parameters  → IDENTIFIER ( "," IDENTIFIER )*
 varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
@@ -236,9 +241,10 @@ block       → "{" declaration* "}"
 printStmt   → "print" expression ";"
 exprStmt    → expression ";"
 turnStmt    → "turn" block
-playerDecl  → "player" "{" ( "hp" expression ";" | "energy" expression ";" )* "}"
-enemyDecl   → "enemy" STRING "{" ( "hp" expression ";" | "intent" block )* "}"
-cardDecl    → "card" STRING "{" ( "cost" expression ";" | effectField )* "}"
+playerDecl  → "player" "{" ( "hp" "="? expression ";" | "energy" "="? expression ";" )* "}"
+enemyDecl   → "enemy" ( STRING | IDENTIFIER ) "{" ( "hp" "="? expression ";" | "intent" block )* "}"
+cardDecl    → "card" STRING "{" ( "cost" "="? expression ";" | effectField )* "}"
+            | "card" IDENTIFIER "{" ( "cost" "="? expression ";" | "effect" block )* "}"
 effectField → "effect" "(" parameters? ")" block
 statusDecl  → "effect" STRING "(" parameters ")" block
 artifactDecl → "artifact" STRING "{" effectField "}"
@@ -263,7 +269,7 @@ primary     → NUMBER | STRING | name
 name        → IDENTIFIER | "player" | "enemy" | "deal" | "block" | "draw"
             | "energy" | "cost" | "banish" | "apply"
 ```
-Plain file execution uses script, whose variable declarations, print, return and expression statements require semicolons.
+Plain file execution and `--parse-script` use the script grammar. Variable declarations, print, return and expression statements require semicolons.
 print evaluates an expression and prints its value. An expression
 statement evaluates its expression and discards the result.
 
@@ -451,6 +457,11 @@ Natives are Go code behind the same `Callable` interface user functions use, so 
 | `stacks(target, name)` | 2 | number | Returns the count of a named status, or 0 if the target has no stacks of it. |
 | `obtain(owner, name)` | 2 | boolean | Gives the owner an artifact or one elixir charge. Returns `false` for an artifact the owner already has. |
 | `use(owner, name, target)` | 3 | boolean | Consumes one elixir charge and runs its effect on the target. Returns `false` if the owner has no charge. |
+| `addCard(owner, card)` | 2 | card | Appends a distinct copy of a card value to the draw pile and returns it. |
+| `summon(definition)` | 1 | entity | Loads an identified enemy template into the live enemy slot. |
+| `runIntent(actor, target)` | 2 | any | Runs the actor's intent explicitly and returns its result. |
+| `saveCombat(name)` | 1 | nil | Saves or replaces a named combat checkpoint. |
+| `restoreCombat(name)` | 1 | nil | Restores a named combat checkpoint. |
 
 `target` and `owner` take the `player` or `enemy` combatant value. Combat amounts `n` and hand indices must be whole numbers, zero or more. `deal`, `block`, `draw`, `energy`, `cost`, `banish`, `apply`, `player` and `enemy` stay reserved words; the parser accepts them as names in expressions.
 
@@ -534,11 +545,21 @@ print stacks(enemy, "Poison");
 0
 ```
 
+### Combat definitions and reports
+
+Identifier declarations such as `card Jab { cost = 1; effect { deal(target, 6); } }` bind reusable definitions in lexical scope. Use `addCard(player, Jab)` to add a copy to the player's deck. An identifier enemy declaration makes a template. Use `summon(Guard)` to load it, then `runIntent(enemy, player)` to run its intent. Identifier bodies receive `actor` and `target`. Quoted enemy definitions configure the live enemy immediately and run their intent automatically at turn end.
+
+Save and restore checkpoints inside turns or outside turns. Restore in the same kind of context as the save. A checkpoint preserves combatant references and card identities while restoring stats, piles, intents, statuses, items, and active turn energy. Script bindings, definitions and the event history continue from the current run.
+
+Launch `./run --trace-combat examples/authored_duel.crd` to see damage, block absorption, draws, energy changes and checkpoint restores. `./run --battle-report examples/authored_duel.crd` produces JSON with `turns`, `winner`, `player`, `enemy`, `events` and `output`. The summary follows the built-in combatants. Winner values are `player`, `enemy`, `draw` (both at zero HP), and `undecided` (both alive). Turns and events count executed actions, including actions replayed after a restore. `output` holds values from `print` formatted as strings.
+
 ### Deep recursion
 
 Each script run or REPL session starts with a limit of 1000 active calls. Use `setCallDepthLimit(2500)` to raise it for the current run or session. The setter returns the old limit, so `var previous = setCallDepthLimit(2500);` lets you restore it later with `setCallDepthLimit(previous);`.
 
 The setting takes effect on the next call, and calls already in progress can finish. The setter itself remains callable at the limit. An ordinary call that would exceed the limit raises `[line N] Runtime error: Stack overflow.` and exits 70 in file mode. The REPL returns to the prompt with its current setting.
+
+The parser also rejects source that exceeds its fixed syntax nesting budget of 1000 levels. This applies to statements and expression trees and is independent of the runtime call limit.
 
 ### Truthiness
 Only `false` and `nil` are falsey. Everything else is truthy, including `0`, `""`, and `"false"`. So `!0` is `false` and `!nil` is `true`. This is the Lox rule, written once in one function (`isTruthy`).
@@ -602,6 +623,8 @@ python3 run_tests.py tests/lab3
 python3 run_tests.py tests/lab4
 python3 run_tests.py tests/lab5
 ./tests/repl_block_error.sh
+go test ./...
+bash tests/combat_modes.sh
 ```
 
 Lab 3 uses inline `// expect: value`, `// expect error: message` (exit 65), and `// expect runtime error: message` (exit 70). Error annotations contain message text without line prefixes. Keep one error annotation per file. To verify an assertion is active, temporarily change an expected value, confirm the harness fails, restore it, and rerun. CI runs all six folders (lab0 through lab5) and the REPL regression script.
@@ -618,6 +641,10 @@ tests/lab4 runs plain ./run <file>, no flag.
 Error tests are one case per file, and the annotation holds only the message, never the `[line N]` prefix.
 
 ## Sample code
+
+Run the [authored duel](examples/authored_duel.crd) with `./run examples/authored_duel.crd`. It defines a card and an enemy, restores a turn checkpoint, replays a hand, and prints an interpolated tooltip. The [enemy AI example](examples/enemy_ai.crd) also runs with `./run examples/enemy_ai.crd`.
+
+The following input illustrates token output for an early syntax sketch.
 
 ```
 card "Strike" {
@@ -662,7 +689,6 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 
 ## Known limitations
 
-- No string escape sequences.
 - Strings cannot span lines.
 - Decimals must have a present whole number followed by '.' then at least one digit after it(Defense mechanism; poka-yoke)
 - If a file has any lexical error, no tokens are printed for it: the whole file is rejected ("nothing about a rejected file belongs on stdout").
@@ -685,6 +711,7 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 | Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, short-circuit `and`/`or`, function calls with arity checks, native functions including `clock`, `str` and `setCallDepthLimit`, and a call-depth guard that defaults to 1000. |
 | Lab 5 audit | Aligned the README with the interpreter, documented the showcase and test commands, and added coverage for live closure lookup and REPL recovery after a failed function call. |
 | Playable combat | Added player, enemy, card, status, artifact and elixir definitions, card play and token cards, and turn hooks for artifacts, enemy intent and status ticks. |
+| Combat authoring | Added card effects, enemy intents, checkpoints, tracing, JSON battle reports, full-script inspection, and string interpolation. |
 
 ## Bug log
 

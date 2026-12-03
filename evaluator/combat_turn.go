@@ -9,10 +9,16 @@ func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 	player := e.combatants[0]
 	energy := player.energy
 	e.turnEnergy = &energy
-	defer func() { e.turnEnergy = nil }()
+	e.combatTurns++
+	defer func() {
+		e.turnEnergy = nil
+		e.recordCombat("turn-end", "turn ended with %g energy (%g player block, %g enemy block)", energy, player.block, e.combatants[1].block)
+	}()
+	e.recordCombat("turn-start", "turn started with %g energy", energy)
 	defer recoverRuntimeError(&err)
 	for _, name := range player.artifacts {
 		effect := e.items[name].effect
+		e.recordCombat("artifact", "%s triggered %s", player.name, name)
 		e.call(effect, []any{player}, effect.decl.Name)
 	}
 
@@ -22,8 +28,8 @@ func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 		// Globals can be rebound in scripts, so reset the original combatants.
 		enemy := e.combatants[1]
 		enemy.block = 0
-		if intent := enemy.intent; intent != nil && enemy.hp > 0 {
-			e.call(intent, nil, intent.decl.Name)
+		if intent := enemy.intent; intent != nil && intent.Arity() == 0 && enemy.hp > 0 {
+			e.runIntent(enemy, player, intent.decl.Name)
 		}
 		e.tickStatuses()
 		player.block = 0
@@ -47,9 +53,11 @@ func init() {
 		energy := e.activeEnergy()
 		amount := e.combatWholeNumber(args[0], "Amount")
 		if amount > *energy {
+			e.recordCombat("spend-denied", "could not spend %g energy with %g available", amount, *energy)
 			return false
 		}
 		*energy -= amount
+		e.recordCombat("spend", "spent %g energy, %g remaining", amount, *energy)
 		return true
 	}}
 }

@@ -59,6 +59,7 @@ func init() {
 		} else {
 			owner.elixirs = append(owner.elixirs, elixirCharges{name: name, count: 1})
 		}
+		e.recordCombat("obtain", "%s obtained %s", owner.name, name)
 		return true
 	}}
 
@@ -74,6 +75,7 @@ func init() {
 		}
 		target := e.combatTarget(args[2])
 		charges.count--
+		e.recordCombat("use", "%s used %s on %s", owner.name, name, target.name)
 		e.call(item.effect, []any{target}, e.callSite)
 		return true
 	}}

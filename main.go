@@ -5,12 +5,13 @@ import (
 	"cardist/evaluator"
 	"cardist/parser"
 	"cardist/scanner"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 )
 
-const usage = "Usage: run [--tokenize | --parse | --eval] [file]"
+const usage = "Usage: run [--tokenize | --parse | --parse-script | --eval | --trace-combat | --battle-report] [file]"
 
 func main() {
 	args := os.Args[1:]
@@ -20,22 +21,24 @@ func main() {
 		runPrompt()
 	case len(args) == 2 && args[0] == "--tokenize":
 		runTokenizeFile(args[1])
-	case len(args) == 2 && args[0] == "--parse":
-		runParseFile(args[1])
+	case len(args) == 2 && (args[0] == "--parse" || args[0] == "--parse-script"):
+		runParseFile(args[1], args[0] == "--parse-script")
 	case len(args) == 2 && args[0] == "--eval":
 		runEvalFile(args[1])
+	case len(args) == 2 && (args[0] == "--trace-combat" || args[0] == "--battle-report"):
+		runScriptFile(args[1], args[0])
 	case len(args) == 1 && strings.HasPrefix(args[0], "--"):
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(64)
 	case len(args) == 1:
-		runScriptFile(args[0])
+		runScriptFile(args[0], "")
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(64)
 	}
 }
 
-func runScriptFile(path string) {
+func runScriptFile(path, mode string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintf(
@@ -64,10 +67,33 @@ func runScriptFile(path string) {
 
 	ev := evaluator.NewEvaluator()
 	ev.Emit = printValue
+	var report struct {
+		evaluator.BattleSummary
+		Events []evaluator.CombatEvent `json:"events"`
+		Output []string                `json:"output"`
+	}
+	switch mode {
+	case "--trace-combat":
+		ev.OnCombatEvent = func(event evaluator.CombatEvent) {
+			fmt.Fprintf(os.Stderr, "[turn %d] %s\n", event.Turn, event.Detail)
+		}
+	case "--battle-report":
+		report.Events = []evaluator.CombatEvent{}
+		report.Output = []string{}
+		ev.OnCombatEvent = func(event evaluator.CombatEvent) { report.Events = append(report.Events, event) }
+		ev.Emit = func(value any) { report.Output = append(report.Output, evaluator.FormatValue(value)) }
+	}
 
 	if err := ev.ExecuteScript(script); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(70)
+	}
+	if mode == "--battle-report" {
+		report.BattleSummary = ev.BattleSummary()
+		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(74)
+		}
 	}
 }
 
@@ -91,7 +117,7 @@ func runTokenizeFile(path string) {
 	os.Exit(0)
 }
 
-func runParseFile(path string) {
+func runParseFile(path string, scriptMode bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: could not read file %q: %v\n", path, err)
@@ -106,6 +132,16 @@ func runParseFile(path string) {
 	}
 
 	prs := parser.NewParser(tokens)
+	if scriptMode {
+		script := prs.ParseScript()
+		if prs.ErrorFound() {
+			os.Exit(65)
+		}
+		if len(script.Statements) > 0 {
+			fmt.Println(parser.PrintScript(script))
+		}
+		return
+	}
 	program := prs.Parse()
 
 	if prs.ErrorFound() {
