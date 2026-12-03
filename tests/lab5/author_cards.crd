@@ -1,0 +1,38 @@
+func makeJab(damage) {
+    card Jab {
+        cost = 2;
+        effect {
+            return deal(target, damage);
+            deal(target, 100);
+        }
+    }
+    return Jab;
+}
+
+var jab = makeJab(6);
+var strongJab = makeJab(9);
+var first = addCard(player, jab);
+var second = addCard(player, jab);
+var third = addCard(player, strongJab);
+print first == second or first == jab; // expect: false
+print cost(first); // expect: 2
+print draw(player, 13); // expect: 13
+
+turn {
+    print play(player, jab, enemy); // expect: false
+    print energy(); // expect: 3
+    print play(player, first, enemy); // expect: true
+    print play(player, first, enemy); // expect: false
+    print play(player, second, enemy); // expect: false
+    print hand(player, 10) == second; // expect: true
+    print play(player, hand(player, 0), enemy); // expect: true
+    print energy(); // expect: 0
+}
+print enemy; // expect: <enemy hp=28 block=0>
+
+turn {
+    print play(player, third, enemy); // expect: true
+    print play(player, hand(player, 4), enemy); // expect: true
+    print player; // expect: <player hp=80 block=5>
+}
+print enemy; // expect: <enemy hp=19 block=0>

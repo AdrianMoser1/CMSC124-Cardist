@@ -1,0 +1,16 @@
+enemy Goblin {
+    hp = 12;
+    intent {
+        block(actor, 2);
+        return deal(target, 3);
+    }
+}
+
+var original = enemy;
+print runIntent(original, player); // expect: nil
+print summon(Goblin) == original; // expect: true
+print runIntent(enemy, player); // expect: 3
+print player; // expect: <player hp=77 block=0>
+print enemy; // expect: <Goblin hp=12 block=2>
+deal(enemy, 5);
+print summon(Goblin); // expect: <Goblin hp=12 block=0>

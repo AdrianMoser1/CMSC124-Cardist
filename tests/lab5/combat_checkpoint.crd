@@ -1,0 +1,31 @@
+draw(player, 2);
+var first = hand(player, 0);
+var second = hand(player, 1);
+var liveEnemy = enemy;
+
+turn {
+    block(enemy, 2);
+    saveCombat("opening");
+    draw(player, 1);
+    var next = hand(player, 2);
+    banish(player, first);
+    spend(2);
+    deal(enemy, 10);
+    restoreCombat("opening");
+    print enemy == liveEnemy; // expect: true
+    print enemy; // expect: <enemy hp=40 block=2>
+    print energy(); // expect: 3
+    print hand(player, 0) == first and hand(player, 1) == second; // expect: true
+    print hand(player, 2); // expect: nil
+    draw(player, 1);
+    print hand(player, 2) == next; // expect: true
+    restoreCombat("opening");
+    print hand(player, 2); // expect: nil
+}
+
+saveCombat("after");
+enemy Dummy { hp = 5; intent { deal(target, 2); } }
+summon(Dummy);
+restoreCombat("after");
+print liveEnemy; // expect: <enemy hp=40 block=0>
+print runIntent(liveEnemy, player); // expect: nil

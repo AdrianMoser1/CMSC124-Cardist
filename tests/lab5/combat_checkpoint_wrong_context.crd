@@ -1,0 +1,2 @@
+turn { saveCombat("during"); }
+restoreCombat("during"); // expect runtime error: Restore a combat checkpoint in the same turn context in which it was saved.

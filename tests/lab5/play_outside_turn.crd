@@ -1,0 +1,2 @@
+draw(player, 1);
+play(player, hand(player, 0), enemy); // expect runtime error: Energy is only available during a turn.

@@ -1,0 +1,1 @@
+restoreCombat("missing"); // expect runtime error: No combat checkpoint named "missing".

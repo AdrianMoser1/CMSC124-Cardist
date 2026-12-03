@@ -1,0 +1,15 @@
+var name = "Strike";
+var damage = 6;
+print "${name}: deals ${damage} damage"; // expect: Strike: deals 6 damage
+{
+    var damage = 9;
+    print "${name}: ${damage}/${damage}"; // expect: Strike: 9/9
+}
+
+var tooltip = "Deals ${damage}";
+damage = 12;
+print tooltip; // expect: Deals 6
+print "\"Strike\" \\ \${damage}"; // expect: "Strike" \ ${damage}
+print "First\nSecond"; // expect: First
+                        // expect: Second
+print "A\tB" == "A	B"; // expect: true
