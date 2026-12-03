@@ -397,12 +397,20 @@ Natives are Go code behind the same `Callable` interface user functions use, so 
 |---|---|---|---|
 | `clock()` | 0 | number | Wall-clock time in seconds. Compare two readings; never expect an exact value. |
 | `str(x)` | 1 | string | Any value formatted exactly as `print` shows it: `str(5)` is `"5"`, `str(nil)` is `"nil"`. |
+| `setCallDepthLimit(n)` | 1 | number | Set the active call limit and return its previous value. Accepts whole numbers from 1 to 10000. |
+| `deal(target, n)` | 2 | number | Block soaks damage first, then HP drops (never below 0). Returns the HP actually lost. |
+| `block(target, n)` | 2 | number | Adds block. Returns the block now held. |
+| `draw(target, n)` | 2 | number | Moves up to `n` cards from the draw pile to the hand. Returns how many moved. |
+
+`target` is the built-in `player` or `enemy` (printed as `<enemy hp=40 block=0>`). `n` must be a whole number, zero or more. `deal`, `block`, `draw`, `player` and `enemy` stay reserved words; the parser accepts them as names so they can be used like the other natives.
 
 Output stays the `print` statement. No native writes to stdout, so `print str(5) + " hp";` prints `5 hp`. A wrong argument count is the usual runtime error, for example `Expected 0 arguments but got 1.` for `clock(1)`.
 
 ### Deep recursion
 
-The evaluator counts active calls. Past 1000 nested calls it raises `[line N] Runtime error: Stack overflow.` and exits 70. Go cannot recover from a real stack overflow (it crashes with a Go trace and the wrong exit code), so the counter trips first. Ordinary recursion such as `fib(20)` stays far below the limit.
+Each script run or REPL session starts with a limit of 1000 active calls. Use `setCallDepthLimit(2500)` to raise it for the current run or session. The setter returns the old limit, so `var previous = setCallDepthLimit(2500);` lets you restore it later with `setCallDepthLimit(previous);`.
+
+The setting takes effect on the next call, and calls already in progress can finish. The setter itself remains callable at the limit. An ordinary call that would exceed the limit raises `[line N] Runtime error: Stack overflow.` and exits 70 in file mode. The REPL returns to the prompt with its current setting.
 
 ### Truthiness
 Only `false` and `nil` are falsey. Everything else is truthy, including `0`, `""`, and `"false"`. So `!0` is `false` and `!nil` is `true`. This is the Lox rule, written once in one function (`isTruthy`).
@@ -523,7 +531,8 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 - `enemy`/`intent`/`artifact`/`elixir` are reserved keywords but their
   runtime semantics will be implemented later on.
 - The REPL reads one line per entry, so a block has to fit on one line there.
-- Calls nest at most 1000 deep. A program that needs deeper recursion hits `Stack overflow.`
+- The call-depth setting is capped at 10000 to limit growth of the host stack.
+- `player` (80 HP, 10 cards in the draw pile) and `enemy` (40 HP) have fixed starting stats. Piles are counts, not cards, and block never expires until `turn` blocks exist.
 - `turn`, `block`, `card`, `enemy`, `player` and the other domain keywords are
   reserved, so they can't be used as variable names.
 
@@ -535,7 +544,7 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 | Lab 2 | Parser and AST: expression grammar with precedence, `--parse` output format, syntax errors (exit 65). |
 | Lab 3 | Evaluator: `--eval`, value printing rules, truthiness, runtime errors (exit 70), division by zero is an error. REPL prints values. |
 | Lab 4 | Statements and state: `print` and expression statements, `var` declarations, variable lookup, assignment with parse-time target check. Plain `./run <file>` executes a script. Syntax errors recover at statement boundaries; all are reported before exit 65. |
-| Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, short-circuit `and`/`or`, function calls with arity checks, native functions `clock` and `str`, runtime error `Stack overflow.` past 1000 nested calls. |
+| Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, short-circuit `and`/`or`, function calls with arity checks, native functions including `clock`, `str` and `setCallDepthLimit`, and a call-depth guard that defaults to 1000. |
 
 ## Bug log
 
