@@ -1,0 +1,8 @@
+// The later local shadows the outer binding once its declaration runs.
+var label = "outer";
+{
+    func show() { return label; }
+    print show(); // expect: outer
+    var label = "inner";
+    print show(); // expect: inner
+}
