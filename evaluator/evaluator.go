@@ -35,6 +35,7 @@ type Evaluator struct {
 	callSite scanner.Token
 
 	combatants [2]*Entity
+	cards      map[string]Card
 	turnEnergy *float64
 }
 
@@ -43,7 +44,12 @@ func NewEvaluator() *Evaluator {
 	for name, fn := range natives {
 		globals.Define(name, fn)
 	}
-	return &Evaluator{env: globals, callDepthLimit: defaultCallDepthLimit, combatants: defineCombatants(globals)}
+	return &Evaluator{
+		env:            globals,
+		callDepthLimit: defaultCallDepthLimit,
+		combatants:     defineCombatants(globals),
+		cards:          make(map[string]Card),
+	}
 }
 
 // Main evaluation entry point

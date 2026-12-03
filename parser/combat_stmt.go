@@ -16,3 +16,111 @@ func (p *Parser) turnStatement() Stmt {
 	}
 	return &TurnStmt{Keyword: keyword, Body: p.block()}
 }
+
+type CombatField struct {
+	Name  scanner.Token
+	Value Expr
+}
+
+type PlayerStmt struct {
+	Fields []CombatField
+}
+
+func (*PlayerStmt) stmtNode() {}
+
+type EnemyStmt struct {
+	Name   scanner.Token
+	HP     CombatField
+	Intent *FunctionStmt
+}
+
+func (*EnemyStmt) stmtNode() {}
+
+type CardStmt struct {
+	Name   scanner.Token
+	Cost   CombatField
+	Effect *FunctionStmt
+}
+
+func (*CardStmt) stmtNode() {}
+
+func (p *Parser) playerDeclaration() Stmt {
+	fields, _ := p.combatFields(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_ENERGY)
+	return &PlayerStmt{Fields: fields}
+}
+
+func (p *Parser) enemyDeclaration() Stmt {
+	name, err := p.consume(scanner.TOKEN_STRING, "Expect enemy name.")
+	if err != nil {
+		return nil
+	}
+	fields, intent := p.combatFields(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_INTENT)
+	stmt := &EnemyStmt{Name: name, Intent: intent}
+	if len(fields) > 0 {
+		stmt.HP = fields[0]
+	}
+	return stmt
+}
+
+func (p *Parser) cardDeclaration() Stmt {
+	name, err := p.consume(scanner.TOKEN_STRING, "Expect card name.")
+	if err != nil {
+		return nil
+	}
+	fields, effect := p.combatFields(scanner.TOKEN_COST, scanner.TOKEN_EFFECT)
+	stmt := &CardStmt{Name: name, Effect: effect}
+	if len(fields) > 0 {
+		stmt.Cost = fields[0]
+	}
+	return stmt
+}
+
+func (p *Parser) combatFields(first, second scanner.TokenType) ([]CombatField, *FunctionStmt) {
+	if _, err := p.consume(scanner.TOKEN_LEFT_BRACE, "Expect '{' before combat fields."); err != nil {
+		return nil, nil
+	}
+	var fields []CombatField
+	var body *FunctionStmt
+	seen := make(map[scanner.TokenType]bool)
+	for !p.check(scanner.TOKEN_RIGHT_BRACE) && !p.isAtEnd() {
+		name := p.peek()
+		if (name.Type != first && name.Type != second) || (name.Type == scanner.TOKEN_IDENTIFIER && name.Lexeme != "hp") {
+			p.reportError(name, "Unexpected field in combat definition.")
+			return nil, nil
+		}
+		p.advance()
+		switch name.Type {
+		case scanner.TOKEN_EFFECT:
+			body = p.effectField(name)
+		case scanner.TOKEN_INTENT:
+			body = p.functionBody(name, nil)
+		default:
+			value := p.expression()
+			if p.panicMode {
+				return nil, nil
+			}
+			if _, err := p.consume(scanner.TOKEN_SEMI_COLON, "Expect ';' after '"+name.Lexeme+"' value."); err != nil {
+				return nil, nil
+			}
+			fields = append(fields, CombatField{Name: name, Value: value})
+		}
+		if p.panicMode {
+			return nil, nil
+		}
+		if seen[name.Type] {
+			p.reportError(name, "Duplicate '"+name.Lexeme+"' field.")
+			// The field was consumed, so parsing can continue at the next field.
+			p.panicMode = false
+		}
+		seen[name.Type] = true
+	}
+	p.consume(scanner.TOKEN_RIGHT_BRACE, "Expect '}' after combat fields.")
+	return fields, body
+}
+
+func (p *Parser) effectField(name scanner.Token) *FunctionStmt {
+	if _, err := p.consume(scanner.TOKEN_LEFT_PAREN, "Expect '(' after 'effect'."); err != nil {
+		return nil
+	}
+	return p.functionWithParams(name)
+}

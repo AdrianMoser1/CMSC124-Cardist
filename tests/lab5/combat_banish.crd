@@ -1,3 +1,8 @@
+card "Strike" { cost 1; }
+card "Defend" { cost 1; }
+deck(player, "Strike", 5);
+deck(player, "Defend", 5);
+
 print draw(player, 2); // expect: 2
 var first = hand(player, 0);
 var second = hand(player, 1);

@@ -1,3 +1,8 @@
+card "Strike" { cost 1; }
+card "Defend" { cost 1; }
+deck(player, "Strike", 5);
+deck(player, "Defend", 5);
+
 print draw(player, 3); // expect: 3
 print draw(player, 4); // expect: 4
 

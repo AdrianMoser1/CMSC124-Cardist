@@ -91,6 +91,17 @@ func (p *Parser) statement() Stmt {
 	if p.match(scanner.TOKEN_TURN) {
 		return p.turnStatement()
 	}
+	if p.check(scanner.TOKEN_PLAYER) && p.tokens[p.current+1].Type == scanner.TOKEN_LEFT_BRACE {
+		p.advance()
+		return p.playerDeclaration()
+	}
+	if p.check(scanner.TOKEN_ENEMY) && p.tokens[p.current+1].Type == scanner.TOKEN_STRING {
+		p.advance()
+		return p.enemyDeclaration()
+	}
+	if p.match(scanner.TOKEN_CARD) {
+		return p.cardDeclaration()
+	}
 	if p.match(scanner.TOKEN_PRINT) {
 		return p.printStatement()
 	}
