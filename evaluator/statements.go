@@ -115,6 +115,11 @@ func (e *Evaluator) execute(statement parser.Stmt) error {
 	case *parser.CardStmt:
 		return e.defineCard(stmt)
 
+	case *parser.StatusStmt:
+		name := stmt.Effect.Name.Literal.(string)
+		e.statusEffects[name] = &UserFunction{decl: stmt.Effect, closure: e.env}
+		return nil
+
 	case *parser.IfStmt:
 		condition, err := e.Evaluate(stmt.Condition)
 		if err != nil {

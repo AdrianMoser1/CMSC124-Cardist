@@ -44,6 +44,12 @@ type CardStmt struct {
 
 func (*CardStmt) stmtNode() {}
 
+type StatusStmt struct {
+	Effect *FunctionStmt
+}
+
+func (*StatusStmt) stmtNode() {}
+
 func (p *Parser) playerDeclaration() Stmt {
 	fields, _ := p.combatFields(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_ENERGY)
 	return &PlayerStmt{Fields: fields}
@@ -73,6 +79,25 @@ func (p *Parser) cardDeclaration() Stmt {
 		stmt.Cost = fields[0]
 	}
 	return stmt
+}
+
+func (p *Parser) statusDeclaration() Stmt {
+	name, err := p.consume(scanner.TOKEN_STRING, "Expect effect name.")
+	if err != nil {
+		return nil
+	}
+	if _, err := p.consume(scanner.TOKEN_LEFT_PAREN, "Expect '(' after effect name."); err != nil {
+		return nil
+	}
+	if p.check(scanner.TOKEN_RIGHT_PAREN) {
+		p.reportError(p.peek(), "Expect parameter name.")
+		return nil
+	}
+	effect := p.functionWithParams(name)
+	if effect == nil {
+		return nil
+	}
+	return &StatusStmt{Effect: effect}
 }
 
 func (p *Parser) combatFields(first, second scanner.TokenType) ([]CombatField, *FunctionStmt) {

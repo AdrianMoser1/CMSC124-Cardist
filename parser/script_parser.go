@@ -102,6 +102,10 @@ func (p *Parser) statement() Stmt {
 	if p.match(scanner.TOKEN_CARD) {
 		return p.cardDeclaration()
 	}
+	if p.check(scanner.TOKEN_EFFECT) && p.tokens[p.current+1].Type == scanner.TOKEN_STRING {
+		p.advance()
+		return p.statusDeclaration()
+	}
 	if p.match(scanner.TOKEN_PRINT) {
 		return p.printStatement()
 	}

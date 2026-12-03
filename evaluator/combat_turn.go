@@ -13,13 +13,14 @@ func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 	err = e.executeBlock(stmt.Body, NewEnvironment(e.env))
 	_, returned := err.(*returnSignal)
 	if err == nil || returned || err == breakSignal || err == continueSignal {
+		defer recoverRuntimeError(&err)
 		// Globals can be rebound in scripts, so reset the original combatants.
 		enemy := e.combatants[1]
 		enemy.block = 0
 		if intent := enemy.intent; intent != nil && enemy.hp > 0 {
-			defer recoverRuntimeError(&err)
 			e.call(intent, nil, intent.decl.Name)
 		}
+		e.tickStatuses()
 		e.combatants[0].block = 0
 	}
 	return err

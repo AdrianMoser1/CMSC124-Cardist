@@ -19,6 +19,7 @@ type Entity struct {
 	energy     float64
 	deck, hand []*Card
 	intent     *UserFunction
+	statuses   []*statusStack
 }
 
 func (en *Entity) String() string {
@@ -58,6 +59,11 @@ func (e *Evaluator) defineEnemy(stmt *parser.EnemyStmt) error {
 	}
 	enemy := e.combatants[1]
 	enemy.name, enemy.hp, enemy.block = stmt.Name.Literal.(string), hp, 0
+	// A status can redefine the enemy while its ticks are pending.
+	for _, status := range enemy.statuses {
+		status.stacks = 0
+	}
+	enemy.statuses = nil
 	enemy.intent = nil
 	if stmt.Intent != nil {
 		enemy.intent = &UserFunction{decl: stmt.Intent, closure: e.env}

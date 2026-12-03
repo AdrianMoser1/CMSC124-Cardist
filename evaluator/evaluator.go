@@ -34,9 +34,10 @@ type Evaluator struct {
 	// runtime errors on the correct line.
 	callSite scanner.Token
 
-	combatants [2]*Entity
-	cards      map[string]Card
-	turnEnergy *float64
+	combatants    [2]*Entity
+	cards         map[string]Card
+	statusEffects map[string]*UserFunction
+	turnEnergy    *float64
 }
 
 func NewEvaluator() *Evaluator {
@@ -49,6 +50,7 @@ func NewEvaluator() *Evaluator {
 		callDepthLimit: defaultCallDepthLimit,
 		combatants:     defineCombatants(globals),
 		cards:          make(map[string]Card),
+		statusEffects:  make(map[string]*UserFunction),
 	}
 }
 
