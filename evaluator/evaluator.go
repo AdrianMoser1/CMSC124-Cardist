@@ -54,19 +54,20 @@ func NewEvaluator() *Evaluator {
 
 // Main evaluation entry point
 func (e *Evaluator) Evaluate(expr parser.Expr) (result any, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			if runtimeErr, ok := r.(*RuntimeError); ok {
-				err = runtimeErr
-			} else {
-				// A host-side bug must never reach the user as a Go stack trace.
-				// Report it as an error (exit 70) instead of re-panicking.
-				err = fmt.Errorf("Runtime error: internal evaluator failure: %v", r)
-			}
-		}
-	}()
-
+	defer recoverRuntimeError(&err)
 	return expr.Accept(e), nil
+}
+
+func recoverRuntimeError(err *error) {
+	if r := recover(); r != nil {
+		if runtimeErr, ok := r.(*RuntimeError); ok {
+			*err = runtimeErr
+		} else {
+			// A host-side bug must never reach the user as a Go stack trace.
+			// Report it as an error (exit 70) instead of re-panicking.
+			*err = fmt.Errorf("Runtime error: internal evaluator failure: %v", r)
+		}
+	}
 }
 
 // 0. Program (root): evaluate each child tree in source order.

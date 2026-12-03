@@ -2,7 +2,7 @@ package evaluator
 
 import "cardist/parser"
 
-func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) error {
+func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 	if e.turnEnergy != nil {
 		return &RuntimeError{Token: stmt.Keyword, Message: "Can't start a turn inside another turn."}
 	}
@@ -10,11 +10,16 @@ func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) error {
 	e.turnEnergy = &energy
 	defer func() { e.turnEnergy = nil }()
 
-	err := e.executeBlock(stmt.Body, NewEnvironment(e.env))
+	err = e.executeBlock(stmt.Body, NewEnvironment(e.env))
 	_, returned := err.(*returnSignal)
 	if err == nil || returned || err == breakSignal || err == continueSignal {
 		// Globals can be rebound in scripts, so reset the original combatants.
-		e.combatants[1].block = 0
+		enemy := e.combatants[1]
+		enemy.block = 0
+		if intent := enemy.intent; intent != nil && enemy.hp > 0 {
+			defer recoverRuntimeError(&err)
+			e.call(intent, nil, intent.decl.Name)
+		}
 		e.combatants[0].block = 0
 	}
 	return err
