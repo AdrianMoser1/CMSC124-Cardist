@@ -1,0 +1,17 @@
+func count(n) {
+    if (n == 0) return 0;
+    return 1 + count(n - 1);
+}
+
+print setCallDepthLimit(10000); // expect: 1000
+print count(9999); // expect: 9999
+print setCallDepthLimit(1); // expect: 10000
+
+func raise() {
+    print setCallDepthLimit(3); // expect: 1
+    return count(1);
+}
+print raise(); // expect: 1
+
+print setCallDepthLimit(1); // expect: 3
+count(1); // expect runtime error: Stack overflow.

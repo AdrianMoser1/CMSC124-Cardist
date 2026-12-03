@@ -1,0 +1,1 @@
+setCallDepthLimit(2.5); // expect runtime error: Call depth limit must be a whole number from 1 to 10000.
