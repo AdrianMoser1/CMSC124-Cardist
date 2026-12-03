@@ -6,14 +6,19 @@ func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 	if e.turnEnergy != nil {
 		return &RuntimeError{Token: stmt.Keyword, Message: "Can't start a turn inside another turn."}
 	}
-	energy := e.combatants[0].energy
+	player := e.combatants[0]
+	energy := player.energy
 	e.turnEnergy = &energy
 	defer func() { e.turnEnergy = nil }()
+	defer recoverRuntimeError(&err)
+	for _, name := range player.artifacts {
+		effect := e.items[name].effect
+		e.call(effect, []any{player}, effect.decl.Name)
+	}
 
 	err = e.executeBlock(stmt.Body, NewEnvironment(e.env))
 	_, returned := err.(*returnSignal)
 	if err == nil || returned || err == breakSignal || err == continueSignal {
-		defer recoverRuntimeError(&err)
 		// Globals can be rebound in scripts, so reset the original combatants.
 		enemy := e.combatants[1]
 		enemy.block = 0
@@ -21,7 +26,7 @@ func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 			e.call(intent, nil, intent.decl.Name)
 		}
 		e.tickStatuses()
-		e.combatants[0].block = 0
+		player.block = 0
 	}
 	return err
 }

@@ -20,6 +20,8 @@ type Entity struct {
 	deck, hand []*Card
 	intent     *UserFunction
 	statuses   []*statusStack
+	artifacts  []string
+	elixirs    []elixirCharges
 }
 
 func (en *Entity) String() string {
@@ -64,6 +66,8 @@ func (e *Evaluator) defineEnemy(stmt *parser.EnemyStmt) error {
 		status.stacks = 0
 	}
 	enemy.statuses = nil
+	enemy.artifacts = nil
+	enemy.elixirs = nil
 	enemy.intent = nil
 	if stmt.Intent != nil {
 		enemy.intent = &UserFunction{decl: stmt.Intent, closure: e.env}

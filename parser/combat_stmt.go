@@ -1,6 +1,9 @@
 package parser
 
-import "cardist/scanner"
+import (
+	"cardist/scanner"
+	"slices"
+)
 
 type TurnStmt struct {
 	Keyword scanner.Token
@@ -49,6 +52,14 @@ type StatusStmt struct {
 }
 
 func (*StatusStmt) stmtNode() {}
+
+type CombatItemStmt struct {
+	Kind   scanner.Token
+	Name   scanner.Token
+	Effect *FunctionStmt
+}
+
+func (*CombatItemStmt) stmtNode() {}
 
 func (p *Parser) playerDeclaration() Stmt {
 	fields, _ := p.combatFields(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_ENERGY)
@@ -100,7 +111,26 @@ func (p *Parser) statusDeclaration() Stmt {
 	return &StatusStmt{Effect: effect}
 }
 
-func (p *Parser) combatFields(first, second scanner.TokenType) ([]CombatField, *FunctionStmt) {
+func (p *Parser) combatItemDeclaration() Stmt {
+	kind := p.previous()
+	name, err := p.consume(scanner.TOKEN_STRING, "Expect "+kind.Lexeme+" name.")
+	if err != nil {
+		return nil
+	}
+	_, effect := p.combatFields(scanner.TOKEN_EFFECT)
+	if p.panicMode {
+		return nil
+	}
+	if effect == nil {
+		p.reportError(p.previous(), "Expect 'effect' in "+kind.Lexeme+".")
+		// The closing brace was consumed, so the next statement can start normally.
+		p.panicMode = false
+		return nil
+	}
+	return &CombatItemStmt{Kind: kind, Name: name, Effect: effect}
+}
+
+func (p *Parser) combatFields(allowed ...scanner.TokenType) ([]CombatField, *FunctionStmt) {
 	if _, err := p.consume(scanner.TOKEN_LEFT_BRACE, "Expect '{' before combat fields."); err != nil {
 		return nil, nil
 	}
@@ -109,7 +139,7 @@ func (p *Parser) combatFields(first, second scanner.TokenType) ([]CombatField, *
 	seen := make(map[scanner.TokenType]bool)
 	for !p.check(scanner.TOKEN_RIGHT_BRACE) && !p.isAtEnd() {
 		name := p.peek()
-		if (name.Type != first && name.Type != second) || (name.Type == scanner.TOKEN_IDENTIFIER && name.Lexeme != "hp") {
+		if !slices.Contains(allowed, name.Type) || (name.Type == scanner.TOKEN_IDENTIFIER && name.Lexeme != "hp") {
 			p.reportError(name, "Unexpected field in combat definition.")
 			return nil, nil
 		}

@@ -1,0 +1,45 @@
+artifact "Battery" {
+    effect(owner) { if (spend(1)) block(owner, 5); }
+}
+artifact "Mirror" {
+    effect(owner) { block(owner, energy()); }
+}
+artifact "Enemy Ward" {
+    effect(owner) { block(owner, 100); }
+}
+elixir "Fire Potion" {
+    effect(target) { deal(target, 6); }
+}
+enemy "Cultist" {
+    hp 20;
+    intent { deal(player, 6); }
+}
+
+print obtain(enemy, "Enemy Ward"); // expect: true
+print obtain(enemy, "Fire Potion"); // expect: true
+print obtain(player, "Mirror"); // expect: true
+print obtain(player, "Battery"); // expect: true
+print obtain(player, "Mirror"); // expect: false
+
+turn {
+    print player; // expect: <player hp=80 block=8>
+    print enemy; // expect: <Cultist hp=20 block=0>
+    print energy(); // expect: 2
+}
+print player; // expect: <player hp=80 block=0>
+turn {
+    print player; // expect: <player hp=80 block=8>
+    print energy(); // expect: 2
+}
+
+print use(player, "Fire Potion", enemy); // expect: false
+print obtain(player, "Fire Potion"); // expect: true
+print obtain(player, "Fire Potion"); // expect: true
+print use(player, "Fire Potion", enemy); // expect: true
+print use(player, "Fire Potion", enemy); // expect: true
+print use(player, "Fire Potion", enemy); // expect: false
+print enemy; // expect: <Cultist hp=8 block=0>
+
+enemy "Slime" { hp 10; }
+print obtain(enemy, "Enemy Ward"); // expect: true
+print use(enemy, "Fire Potion", player); // expect: false

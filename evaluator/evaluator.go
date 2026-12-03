@@ -37,6 +37,7 @@ type Evaluator struct {
 	combatants    [2]*Entity
 	cards         map[string]Card
 	statusEffects map[string]*UserFunction
+	items         map[string]combatItem
 	turnEnergy    *float64
 }
 
@@ -51,6 +52,7 @@ func NewEvaluator() *Evaluator {
 		combatants:     defineCombatants(globals),
 		cards:          make(map[string]Card),
 		statusEffects:  make(map[string]*UserFunction),
+		items:          make(map[string]combatItem),
 	}
 }
 

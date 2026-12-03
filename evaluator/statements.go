@@ -120,6 +120,9 @@ func (e *Evaluator) execute(statement parser.Stmt) error {
 		e.statusEffects[name] = &UserFunction{decl: stmt.Effect, closure: e.env}
 		return nil
 
+	case *parser.CombatItemStmt:
+		return e.defineCombatItem(stmt)
+
 	case *parser.IfStmt:
 		condition, err := e.Evaluate(stmt.Condition)
 		if err != nil {
