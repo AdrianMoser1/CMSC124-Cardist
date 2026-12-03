@@ -1,15 +1,27 @@
 package evaluator
 
 import (
+	"cardist/parser"
+	"cardist/scanner"
 	"fmt"
 	"math"
+)
+
+const (
+	defaultPlayerHP     = 80
+	defaultPlayerEnergy = 3
 )
 
 // Entity holds combat stats and owns its draw pile and hand.
 type Entity struct {
 	name       string
 	hp, block  float64
+	energy     float64
 	deck, hand []*Card
+	intent     *UserFunction
+	statuses   []*statusStack
+	artifacts  []string
+	elixirs    []elixirCharges
 }
 
 func (en *Entity) String() string {
@@ -17,12 +29,61 @@ func (en *Entity) String() string {
 }
 
 func defineCombatants(globals *Environment) [2]*Entity {
-	// shortcut: starting stats and deck are fixed, upgrade with definition blocks.
-	player := &Entity{name: "player", hp: 80, deck: starterDeck()}
-	enemy := &Entity{name: "enemy", hp: 40}
+	player := &Entity{name: "player", hp: defaultPlayerHP, energy: defaultPlayerEnergy}
+	enemy := &Entity{name: "enemy"}
 	globals.Define("player", player)
 	globals.Define("enemy", enemy)
 	return [2]*Entity{player, enemy}
+}
+
+func (e *Evaluator) definePlayer(stmt *parser.PlayerStmt) error {
+	hp, energy := float64(defaultPlayerHP), float64(defaultPlayerEnergy)
+	for _, field := range stmt.Fields {
+		stat, label := &hp, "HP"
+		if field.Name.Type == scanner.TOKEN_ENERGY {
+			stat, label = &energy, "Energy"
+		}
+		value, err := e.evaluateCombatField(field, label)
+		if err != nil {
+			return err
+		}
+		*stat = value
+	}
+	player := e.combatants[0]
+	player.hp, player.energy = hp, energy
+	return nil
+}
+
+func (e *Evaluator) defineEnemy(stmt *parser.EnemyStmt) error {
+	hp, err := e.evaluateCombatField(stmt.HP, "HP")
+	if err != nil {
+		return err
+	}
+	enemy := e.combatants[1]
+	enemy.name, enemy.hp, enemy.block = stmt.Name.Literal.(string), hp, 0
+	// A status can redefine the enemy while its ticks are pending.
+	for _, status := range enemy.statuses {
+		status.stacks = 0
+	}
+	enemy.statuses = nil
+	enemy.artifacts = nil
+	enemy.elixirs = nil
+	enemy.intent = nil
+	if stmt.Intent != nil {
+		enemy.intent = &UserFunction{decl: stmt.Intent, closure: e.env}
+	}
+	return nil
+}
+
+func (e *Evaluator) evaluateCombatField(field parser.CombatField, label string) (float64, error) {
+	if field.Value == nil {
+		return 0, nil
+	}
+	value, err := e.Evaluate(field.Value)
+	if err != nil {
+		return 0, err
+	}
+	return combatWholeNumber(value, label, field.Name)
 }
 
 func (e *Evaluator) combatTarget(value any) *Entity {
@@ -34,11 +95,19 @@ func (e *Evaluator) combatTarget(value any) *Entity {
 }
 
 func (e *Evaluator) combatWholeNumber(value any, label string) float64 {
-	amount, ok := value.(float64)
-	if !ok || amount < 0 || math.IsInf(amount, 0) || amount != math.Trunc(amount) {
-		panic(&RuntimeError{Token: e.callSite, Message: label + " must be a whole number, zero or more."})
+	amount, err := combatWholeNumber(value, label, e.callSite)
+	if err != nil {
+		panic(err)
 	}
 	return amount
+}
+
+func combatWholeNumber(value any, label string, token scanner.Token) (float64, error) {
+	amount, ok := value.(float64)
+	if !ok || amount < 0 || math.IsInf(amount, 0) || amount != math.Trunc(amount) {
+		return 0, &RuntimeError{Token: token, Message: label + " must be a whole number, zero or more."}
+	}
+	return amount, nil
 }
 
 func (e *Evaluator) combatArgs(args []any) (*Entity, float64) {

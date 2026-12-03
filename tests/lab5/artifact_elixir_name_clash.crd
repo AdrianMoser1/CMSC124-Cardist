@@ -1,0 +1,2 @@
+artifact "Anchor" { effect(owner) {} }
+elixir "Anchor" { effect(target) {} } // expect runtime error: 'Anchor' is already defined as an artifact.

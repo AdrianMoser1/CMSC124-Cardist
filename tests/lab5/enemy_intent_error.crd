@@ -1,0 +1,5 @@
+enemy "Cultist" {
+    hp 1;
+    intent { deal(player, -1); } // expect runtime error: Amount must be a whole number, zero or more.
+}
+turn {}

@@ -1,6 +1,7 @@
 package evaluator
 
 import (
+	"cardist/parser"
 	"fmt"
 	"math"
 	"slices"
@@ -8,23 +9,48 @@ import (
 
 // Card represents one physical copy, so two cards with the same name can be banished separately.
 type Card struct {
-	name string
-	cost float64
+	name   string
+	cost   float64
+	effect *UserFunction
 }
 
 func (c *Card) String() string {
 	return fmt.Sprintf("<card %s cost=%s>", c.name, formatNumber(c.cost))
 }
 
-func starterDeck() []*Card {
-	deck := make([]*Card, 0, 10)
-	for range 5 {
-		deck = append(deck, &Card{name: "Strike", cost: 1})
+func (e *Evaluator) defineCard(stmt *parser.CardStmt) error {
+	cost, err := e.evaluateCombatField(stmt.Cost, "Cost")
+	if err != nil {
+		return err
 	}
-	for range 5 {
-		deck = append(deck, &Card{name: "Defend", cost: 1})
+	card := Card{name: stmt.Name.Literal.(string), cost: cost}
+	if stmt.Effect != nil {
+		card.effect = &UserFunction{decl: stmt.Effect, closure: e.env}
 	}
-	return deck
+	e.cards[card.name] = card
+	return nil
+}
+
+func (e *Evaluator) addCards(pile *[]*Card, nameValue, count any) float64 {
+	name, ok := nameValue.(string)
+	if !ok {
+		panic(&RuntimeError{Token: e.callSite, Message: "Card name must be a string."})
+	}
+	template, ok := e.cards[name]
+	if !ok {
+		panic(&RuntimeError{Token: e.callSite, Message: "Unknown card '" + name + "'."})
+	}
+	amount := e.combatWholeNumber(count, "Amount")
+	if amount >= float64(math.MaxInt-len(*pile)) {
+		panic(&RuntimeError{Token: e.callSite, Message: "Amount is too large."})
+	}
+	cards := slices.Grow(*pile, int(amount))
+	for range int(amount) {
+		card := template
+		cards = append(cards, &card)
+	}
+	*pile = cards
+	return amount
 }
 
 func (e *Evaluator) combatCard(value any) *Card {
@@ -36,6 +62,37 @@ func (e *Evaluator) combatCard(value any) *Card {
 }
 
 func init() {
+	natives["deck"] = &nativeFn{arity: 3, fn: func(e *Evaluator, args []any) any {
+		owner := e.combatTarget(args[0])
+		return e.addCards(&owner.deck, args[1], args[2])
+	}}
+
+	natives["create"] = &nativeFn{arity: 3, fn: func(e *Evaluator, args []any) any {
+		owner := e.combatTarget(args[0])
+		return e.addCards(&owner.hand, args[1], args[2])
+	}}
+
+	natives["play"] = &nativeFn{arity: 3, fn: func(e *Evaluator, args []any) any {
+		energy := e.turnEnergy
+		if energy == nil {
+			panic(&RuntimeError{Token: e.callSite, Message: "Can only play cards during a turn."})
+		}
+		owner := e.combatTarget(args[0])
+		card := e.combatCard(args[1])
+		index := slices.Index(owner.hand, card)
+		if index < 0 || card.cost > *energy {
+			return false
+		}
+		target := e.combatTarget(args[2])
+		*energy -= card.cost
+		// shortcut: played cards leave the hand, no discard pile yet.
+		owner.hand = slices.Delete(owner.hand, index, index+1)
+		if card.effect != nil {
+			e.call(card.effect, []any{target}, e.callSite)
+		}
+		return true
+	}}
+
 	natives["draw"] = &nativeFn{arity: 2, fn: func(e *Evaluator, args []any) any {
 		target, amount := e.combatArgs(args)
 		// Limit the float before converting it, since a valid amount can exceed Go's int range.

@@ -1,3 +1,7 @@
+enemy "Cultist" { hp 40; }
+card "Strike" { cost 1; }
+deck(player, "Strike", 1);
+
 var name = "outer";
 turn {
   var name = "turn";
@@ -11,7 +15,7 @@ turn {
   block(player, 6);
 }
 print name; // expect: outer
-print enemy; // expect: <enemy hp=40 block=0>
+print enemy; // expect: <Cultist hp=40 block=0>
 print player; // expect: <player hp=80 block=0>
 
 var actualEnemy = enemy;
@@ -24,5 +28,5 @@ func endEarly() {
   }
 }
 print endEarly(); // expect: true
-print actualEnemy; // expect: <enemy hp=40 block=0>
+print actualEnemy; // expect: <Cultist hp=40 block=0>
 turn { print energy(); } // expect: 3

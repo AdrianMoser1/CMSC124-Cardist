@@ -106,6 +106,23 @@ func (e *Evaluator) execute(statement parser.Stmt) error {
 	case *parser.TurnStmt:
 		return e.executeTurn(stmt)
 
+	case *parser.PlayerStmt:
+		return e.definePlayer(stmt)
+
+	case *parser.EnemyStmt:
+		return e.defineEnemy(stmt)
+
+	case *parser.CardStmt:
+		return e.defineCard(stmt)
+
+	case *parser.StatusStmt:
+		name := stmt.Effect.Name.Literal.(string)
+		e.statusEffects[name] = &UserFunction{decl: stmt.Effect, closure: e.env}
+		return nil
+
+	case *parser.CombatItemStmt:
+		return e.defineCombatItem(stmt)
+
 	case *parser.IfStmt:
 		condition, err := e.Evaluate(stmt.Condition)
 		if err != nil {

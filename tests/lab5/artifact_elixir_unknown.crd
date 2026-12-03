@@ -1,0 +1,1 @@
+obtain(player, "Missing"); // expect runtime error: Unknown artifact or elixir 'Missing'.

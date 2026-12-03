@@ -1,0 +1,38 @@
+{
+    var step = 0;
+    enemy "Cultist" {
+        hp 20;
+        intent {
+            step = step + 1;
+            if (step == 1) deal(player, 6);
+            else {
+                block(enemy, energy() + 2);
+                step = 0;
+            }
+        }
+    }
+}
+
+turn { block(player, 4); }
+print player; // expect: <player hp=78 block=0>
+
+turn {
+    block(enemy, 3);
+    block(player, 2);
+    spend(1);
+}
+print enemy; // expect: <Cultist hp=20 block=4>
+print player; // expect: <player hp=78 block=0>
+
+func endEarly() {
+    turn {
+        print enemy; // expect: <Cultist hp=20 block=4>
+        return "done";
+    }
+}
+print endEarly(); // expect: done
+print enemy; // expect: <Cultist hp=20 block=0>
+print player; // expect: <player hp=72 block=0>
+
+turn { deal(enemy, 20); }
+print enemy; // expect: <Cultist hp=0 block=0>

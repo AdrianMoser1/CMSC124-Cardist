@@ -20,7 +20,14 @@ func (p *Parser) funDeclaration() Stmt {
 	if _, err := p.consume(scanner.TOKEN_LEFT_PAREN, "Expect '(' after function name."); err != nil {
 		return nil
 	}
+	fn := p.functionWithParams(name)
+	if fn == nil {
+		return nil
+	}
+	return fn
+}
 
+func (p *Parser) functionWithParams(name scanner.Token) *FunctionStmt {
 	var params []scanner.Token
 	if !p.check(scanner.TOKEN_RIGHT_PAREN) {
 		for {
@@ -38,6 +45,10 @@ func (p *Parser) funDeclaration() Stmt {
 	if _, err := p.consume(scanner.TOKEN_RIGHT_PAREN, "Expect ')' after parameters."); err != nil {
 		return nil
 	}
+	return p.functionBody(name, params)
+}
+
+func (p *Parser) functionBody(name scanner.Token, params []scanner.Token) *FunctionStmt {
 	if _, err := p.consume(scanner.TOKEN_LEFT_BRACE, "Expect '{' before function body."); err != nil {
 		return nil
 	}

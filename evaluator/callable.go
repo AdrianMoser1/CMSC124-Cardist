@@ -66,18 +66,22 @@ func (e *Evaluator) VisitCall(expr *parser.CallExpr) any {
 	if !err {
 		panic(&RuntimeError{Token: expr.Paren, Message: "Can only call functions."})
 	}
+	return e.call(fn, args, expr.Paren)
+}
+
+func (e *Evaluator) call(fn Callable, args []any, site scanner.Token) any {
 	if len(args) != fn.Arity() {
-		panic(&RuntimeError{Token: expr.Paren, Message: fmt.Sprintf(
+		panic(&RuntimeError{Token: site, Message: fmt.Sprintf(
 			"Expected %d arguments but got %d.", fn.Arity(), len(args))})
 	}
 	// Leave the setter callable at the limit so code can adjust it in place.
 	if fn != callDepthLimitSetter {
 		if e.callDepth >= e.callDepthLimit {
-			panic(&RuntimeError{Token: expr.Paren, Message: "Stack overflow."})
+			panic(&RuntimeError{Token: site, Message: "Stack overflow."})
 		}
 		e.callDepth++
 		defer func() { e.callDepth-- }() // also runs when an error unwinds through here
 	}
-	e.callSite = expr.Paren
+	e.callSite = site
 	return fn.Call(e, args)
 }
