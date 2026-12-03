@@ -6,10 +6,11 @@ import (
 	"slices"
 )
 
-// Card represents one physical copy, so two cards with the same name can be banished separately.
+// Card holds an immutable definition; each copy in the deck has its own identity.
 type Card struct {
-	name string
-	cost float64
+	name   string
+	cost   float64
+	effect Callable
 }
 
 func (c *Card) String() string {
@@ -18,11 +19,17 @@ func (c *Card) String() string {
 
 func starterDeck() []*Card {
 	deck := make([]*Card, 0, 10)
+	strike := &nativeFn{arity: 2, fn: func(e *Evaluator, args []any) any {
+		return natives["deal"].Call(e, []any{args[1], 6.0})
+	}}
+	defend := &nativeFn{arity: 2, fn: func(e *Evaluator, args []any) any {
+		return natives["block"].Call(e, []any{args[0], 5.0})
+	}}
 	for range 5 {
-		deck = append(deck, &Card{name: "Strike", cost: 1})
+		deck = append(deck, &Card{name: "Strike", cost: 1, effect: strike})
 	}
 	for range 5 {
-		deck = append(deck, &Card{name: "Defend", cost: 1})
+		deck = append(deck, &Card{name: "Defend", cost: 1, effect: defend})
 	}
 	return deck
 }
@@ -43,6 +50,7 @@ func init() {
 		target.hand = append(target.hand, target.deck[:moved]...)
 		clear(target.deck[:moved])
 		target.deck = target.deck[moved:]
+		e.recordCombat("draw", "%s drew %d of %g requested cards (hand %d, draw pile %d)", target.name, moved, amount, len(target.hand), len(target.deck))
 		return float64(moved)
 	}}
 
@@ -64,9 +72,11 @@ func init() {
 		card := e.combatCard(args[1])
 		index := slices.Index(target.hand, card)
 		if index < 0 {
+			e.recordCombat("banish-denied", "%s cannot banish %s from outside its hand", target.name, card.name)
 			return false
 		}
 		target.hand = slices.Delete(target.hand, index, index+1)
+		e.recordCombat("banish", "%s banished %s", target.name, card.name)
 		return true
 	}}
 }

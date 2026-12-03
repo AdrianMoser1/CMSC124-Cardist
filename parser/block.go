@@ -8,6 +8,10 @@ import "cardist/scanner"
 // not stop the rest of the block from being checked. At EOF the consume below
 // reports "Expect '}' after block." (an unclosed block).
 func (p *Parser) block() []Stmt {
+	if !p.enterNesting(p.previous()) {
+		return nil
+	}
+	defer p.leaveNesting()
 	p.blockDepth++
 	defer func() { p.blockDepth-- }()
 

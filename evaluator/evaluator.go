@@ -21,6 +21,8 @@ type Evaluator struct {
 	// is computed. Streaming it (instead of returning a list) means output
 	// produced before a runtime error still reaches stdout.
 	Emit func(value any)
+	// OnCombatEvent observes combat changes when a trace or report is requested.
+	OnCombatEvent func(CombatEvent)
 
 	// env is the scope currently in use. It starts as the global scope.
 	env *Environment
@@ -34,8 +36,10 @@ type Evaluator struct {
 	// runtime errors on the correct line.
 	callSite scanner.Token
 
-	combatants [2]*Entity
-	turnEnergy *float64
+	combatants  [2]*Entity
+	turnEnergy  *float64
+	combatTurns int
+	checkpoints map[string]combatCheckpoint
 }
 
 func NewEvaluator() *Evaluator {
@@ -79,6 +83,9 @@ func (e *Evaluator) VisitProgram(program *parser.Program) any {
 
 // 1. Literals
 func (e *Evaluator) VisitLiteral(expr *parser.LiteralExpr) any {
+	if template, ok := expr.Value.(scanner.InterpolatedString); ok {
+		return e.interpolate(template)
+	}
 	return expr.Value
 }
 

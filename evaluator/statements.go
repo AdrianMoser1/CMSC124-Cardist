@@ -106,6 +106,12 @@ func (e *Evaluator) execute(statement parser.Stmt) error {
 	case *parser.TurnStmt:
 		return e.executeTurn(stmt)
 
+	case *parser.CardStmt:
+		return e.defineCard(stmt)
+
+	case *parser.EnemyStmt:
+		return e.defineEnemy(stmt)
+
 	case *parser.IfStmt:
 		condition, err := e.Evaluate(stmt.Condition)
 		if err != nil {

@@ -10,6 +10,7 @@ type Entity struct {
 	name       string
 	hp, block  float64
 	deck, hand []*Card
+	intent     *UserFunction
 }
 
 func (en *Entity) String() string {
@@ -17,7 +18,6 @@ func (en *Entity) String() string {
 }
 
 func defineCombatants(globals *Environment) [2]*Entity {
-	// shortcut: starting stats and deck are fixed, upgrade with definition blocks.
 	player := &Entity{name: "player", hp: 80, deck: starterDeck()}
 	enemy := &Entity{name: "enemy", hp: 40}
 	globals.Define("player", player)
@@ -34,11 +34,16 @@ func (e *Evaluator) combatTarget(value any) *Entity {
 }
 
 func (e *Evaluator) combatWholeNumber(value any, label string) float64 {
-	amount, ok := value.(float64)
-	if !ok || amount < 0 || math.IsInf(amount, 0) || amount != math.Trunc(amount) {
+	amount, ok := wholeCombatNumber(value)
+	if !ok {
 		panic(&RuntimeError{Token: e.callSite, Message: label + " must be a whole number, zero or more."})
 	}
 	return amount
+}
+
+func wholeCombatNumber(value any) (float64, bool) {
+	amount, ok := value.(float64)
+	return amount, ok && amount >= 0 && !math.IsInf(amount, 0) && amount == math.Trunc(amount)
 }
 
 func (e *Evaluator) combatArgs(args []any) (*Entity, float64) {
@@ -54,6 +59,7 @@ func init() {
 		lost := math.Min(target.hp, amount-absorbed)
 		target.block -= absorbed
 		target.hp -= lost
+		e.recordCombat("deal", "%s took %g HP damage (%g attempted, %g blocked), HP now %g", target.name, lost, amount, absorbed, target.hp)
 		return lost
 	}}
 
@@ -65,6 +71,7 @@ func init() {
 			panic(&RuntimeError{Token: e.callSite, Message: "Block total is too large."})
 		}
 		target.block = total
+		e.recordCombat("block", "%s gained %g block, block now %g", target.name, amount, total)
 		return total
 	}}
 }

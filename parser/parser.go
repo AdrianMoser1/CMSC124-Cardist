@@ -20,6 +20,9 @@ type Parser struct {
 	// '}' for the enclosing block instead of swallowing it.
 	blockDepth             int
 	loopDepth, switchDepth int
+	nestingDepth           int
+	nestingExceeded        bool
+	inExpression           bool
 }
 
 func NewParser(tokens []scanner.Token) *Parser {
@@ -130,6 +133,10 @@ func (p *Parser) factor() Expr {
 func (p *Parser) unary() Expr {
 	if p.match(scanner.TOKEN_BANG, scanner.TOKEN_MINUS) {
 		operator := p.previous()
+		if !p.enterNesting(operator) {
+			return nil
+		}
+		defer p.leaveNesting()
 		right := p.unary()
 		return &UnaryExpr{Operator: operator, Right: right}
 	}
@@ -244,6 +251,9 @@ func (p *Parser) consume(tokenType scanner.TokenType, message string) (scanner.T
 }
 
 func (p *Parser) reportError(token scanner.Token, message string) {
+	if p.nestingExceeded {
+		return
+	}
 	p.hadError = true
 	p.panicMode = true
 	if token.Type == scanner.TOKEN_EOF {
@@ -296,7 +306,18 @@ func (p *Parser) synchronize() {
 }
 
 func (p *Parser) expression() Expr {
-	return p.assignment()
+	if p.inExpression {
+		return p.assignment()
+	}
+	start := p.peek()
+	p.inExpression = true
+	expr := p.assignment()
+	p.inExpression = false
+	if !p.panicMode && !expressionFits(expr, 0) {
+		p.reportNestingError(start)
+		return nil
+	}
+	return expr
 }
 
 // assignment parses the left side as an ordinary expression FIRST, then
@@ -308,6 +329,10 @@ func (p *Parser) expression() Expr {
 // would make every later assignment look like a failure and cascade into
 // bogus errors.
 func (p *Parser) assignment() Expr {
+	if !p.enterNesting(p.peek()) {
+		return nil
+	}
+	defer p.leaveNesting()
 	expr := p.or()
 	if p.panicMode || !p.match(scanner.TOKEN_EQUAL) {
 		return expr
