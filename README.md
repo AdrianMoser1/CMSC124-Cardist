@@ -23,7 +23,10 @@ A fresh clone needs the Go version in `go.mod` (or newer) on PATH; no other depe
 | `./run <file>` | Executes a script. Only explicit print statements produce output. |
 | `./run --tokenize <file>` | Scans the file and prints its token stream. |
 | `./run --parse <file>` | Scans and parses the file, then prints its AST, one expression per line, in parenthesized prefix form. |
+| `./run --parse-script <file>` | Parses a full script and prints one parenthesized tree per top-level declaration or statement. |
 | `./run --eval <file>` | Scans, parses and evaluates the file, printing the value of each expression, one per line. |
+| `./run --trace-combat <file>` | Executes a script and explains combat actions on stderr. `print` still writes to stdout. |
+| `./run --battle-report <file>` | Executes a script and writes one JSON battle report on success. |
 | `./run` | Starts the REPL. One evaluator for the whole session, so variables persist. A line ending in `;` or `}` runs as statements, and a bare expression prints its value. A bad line prints its error on stderr and returns the prompt. |
 
 | Exit code | Meaning |
@@ -33,6 +36,7 @@ A fresh clone needs the Go version in `go.mod` (or newer) on PATH; no other depe
 | 65 | scanner or parser rejected the input (unterminated string, illegal character, or syntax error) |
 | 66 | file could not be read/opened |
 | 70 | the file parsed, evaluation started, and a runtime error stopped it (e.g. `"a" - 1`, `1 / 0`) |
+| 74 | the battle report could not be written |
 
 ## File extension
 
@@ -50,7 +54,7 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | Arithmetic | `PLUS` `MINUS` `STAR` `SLASH` | the four arithmetic operators |
 | Comparison / logic | `BANG` `BANG_EQUAL` `EQUAL_EQUAL` `GREATER` `GREATER_EQUAL` `LESSER` `LESSER_EQUAL` | comparisons and logical negation |
 | Assignment | `EQUAL` | assignment, and `cost = 1` style declarations |
-| Punctuation | `COMMA` `COLON` `SEMI_COLON` | `COMMA` for argument/parameter lists; `COLON` and `SEMI_COLON` are scanned and reserved |
+| Punctuation | `COMMA` `COLON` `SEMI_COLON` | Argument separators, switch labels, and statement terminators |
 | Literals | `IDENTIFIER` `STRING` `NUMBER` | names, text, and numbers |
 | General keywords | `VAR` `IF` `ELSE` `ELSEIF` `SWITCH` `WHILE` `FOR` `BREAK` `CONTINUE` `FUNC` `RETURN` `PRINT` `TRUE` `FALSE` `NIL` `AND` `OR` | general-purpose control flow and values |
 | Domain keywords | `CARD` `ENERGY` `COST` `ENEMY` `INTENT` `ARTIFACT` `ELIXIR` `DEAL` `BLOCK` `APPLY` `DRAW` `BANISH` `TURN` `PLAYER` `EFFECT` | combat vocabulary (see design rationale) |
@@ -91,7 +95,7 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | banish | removes a card from the fight entirely |
 | turn | marks a turn-scoped block |
 | player | refers to the player entity |
-| effect | works alongside with apply to put a status in an entity |
+| effect | declares what a card does when played |
 
 ### Operators
 
@@ -116,7 +120,7 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | `(` `)` | LEFT_PAREN, RIGHT_PAREN | grouping |
 | `{` `}` | LEFT_BRACE, RIGHT_BRACE | blocks |
 | `,` | COMMA | separator in lists |
-| `:` | COLON | reserved |
+| `:` | COLON | follows `case` and `default` labels |
 | `;` | SEMI_COLON | required in scripts; optional in --parse and --eval |
 
 ### Literals
@@ -124,12 +128,13 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | Kind | Syntax | Produces |
 |---|---|---|
 | number | `6`, `1.5` | Go float64 |
-| string | `"Strike"`, single line, no escapes yet | Go string |
+| string | `"Strike"`, `"Deals ${damage} damage"`, single source line | Go string |
 | boolean | `true`, `false` | Go bool |
 | nil | `nil` | Go nil interface |
 
 - Numbers: digits, optionally `.` followed by at least one digit. `.5` is not a number (the `.` is an illegal character) and `5.` scans as `5` followed by an illegal `.`.
 - Strings: must close on the same line. A newline before the closing quote is an `Unterminated string.` error. The lexeme keeps the quotes; the literal does not.
+- Strings accept `\"`, `\\`, `\n`, `\t`, and `\$`. `${name}` looks up a binding in the current scope when the literal runs and formats its value like `str`. An undefined name is a runtime error. Write `\${name}` to keep a placeholder literal.
 
 ### Identifiers
 
@@ -151,7 +156,7 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 
 - Whitespace significant: no, beyond separating tokens
 - Expression separation: the parser consumes a complete expression, optionally consumes one `;`, then starts the next expression. Newlines are whitespace, not separators. Use `;` between expressions to make boundaries explicit; `1 -2` is one subtraction expression, while `1; -2;` is two expressions.
-- Statement terminator: none at the scanner/token level (newline-agnostic; block scoping does the work). `--parse` (Lab 2) does require `;` after every top-level expression — it's how a `.crd` file with multiple expressions gets split into separate parse trees, one printed line per expression. Also, statement mode requires ';'.
+- Statements such as `var`, `print`, and `return` end with `;`. Newlines are whitespace. In expression modes (`--parse` and `--eval`), semicolons are optional separators.
 - Block delimiters: braces `{ }`
 - Grouping delimiters: parentheses `( )`
 
@@ -205,16 +210,24 @@ Cardist's expression grammar, in the textbook's `*`/`?`/`|` shorthand. Terminals
 
 ```
 script      → declaration* EOF
-declaration → funDecl | varDecl | statement
+declaration → funDecl | varDecl | cardDecl | enemyDecl | statement
 funDecl     → "func" IDENTIFIER "(" parameters? ")" block
 parameters  → IDENTIFIER ( "," IDENTIFIER )*
 varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-statement   → ifStmt | whileStmt | forStmt | printStmt | returnStmt | block | exprStmt
+cardDecl    → "card" IDENTIFIER "{" "cost" "=" expression ";" "effect" block "}"
+enemyDecl   → "enemy" IDENTIFIER "{" "hp" "=" expression ";" "intent" block "}"
+statement   → ifStmt | whileStmt | forStmt | switchStmt | turnStmt | controlStmt
+            | printStmt | returnStmt | block | exprStmt
 returnStmt  → "return" expression? ";"
-ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
+ifStmt      → "if" ifTail
+ifTail      → "(" expression ")" statement ( "else" statement | "elseif" ifTail )?
 whileStmt   → "while" "(" expression ")" statement
 forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
               expression? ";" expression? ")" statement
+switchStmt  → "switch" "(" expression ")" "{" switchArm* "}"
+switchArm   → ( "case" expression | "default" ) ":" declaration*
+turnStmt    → "turn" block
+controlStmt → ( "break" | "continue" ) ";"
 block       → "{" declaration* "}"
 printStmt   → "print" expression ";"
 exprStmt    → expression ";"
@@ -222,7 +235,7 @@ exprStmt    → expression ";"
 program     → ( expression ";"? )* EOF      // --parse and --eval only
 
 expression  → assignment
-assignment  → assignment | or
+assignment  → or ( "=" assignment )?
 or          → and ( "or" and )*
 and         → equality ( "and" equality )*
 equality    → comparison ( ( "!=" | "==" ) comparison )*
@@ -234,9 +247,11 @@ call        → primary ( "(" arguments? ")" )*
 arguments   → expression ( "," expression )*
 primary     → NUMBER | STRING | IDENTIFIER
             | "true" | "false" | "nil"
+            | "player" | "enemy" | "deal" | "block" | "draw" | "energy" | "cost" | "banish"
             | "(" expression ")"
 ```
-Plain file execution uses script, whose statements require semicolons.
+Plain file execution and `--parse-script` use `script`. The parser checks
+assignable targets and permits at most one `default` per `switch`.
 print evaluates an expression and prints its value. An expression
 statement evaluates its expression and discards the result.
 
@@ -401,16 +416,37 @@ Natives are Go code behind the same `Callable` interface user functions use, so 
 | `deal(target, n)` | 2 | number | Block soaks damage first, then HP drops (never below 0). Returns the HP actually lost. |
 | `block(target, n)` | 2 | number | Adds block. Returns the block now held. |
 | `draw(target, n)` | 2 | number | Moves up to `n` cards from the draw pile to the hand. Returns how many moved. |
+| `hand(target, index)` | 2 | card or nil | Reads a card at a zero-based hand position. |
+| `cost(card)` | 1 | number | Reads the card's energy cost. |
+| `addCard(target, card)` | 2 | card | Appends a distinct copy to the draw pile and returns that copy. |
+| `play(owner, card, target)` | 3 | boolean | Plays a held card during a turn. A successful play pays its cost and consumes the copy before running its effect. |
+| `banish(target, card)` | 2 | boolean | Removes a held copy from combat. |
+| `summon(definition)` | 1 | entity | Replaces the enemy's state and intent and returns the live enemy. |
+| `runIntent(actor, target)` | 2 | any | Runs the actor's intent and returns its result, or `nil` if the actor has none. |
+| `energy()` | 0 | number | Reads the current turn's available energy. |
+| `spend(n)` | 1 | boolean | Pays energy during a turn if enough is available. |
+| `saveCombat(name)` | 1 | nil | Saves or replaces a named combat checkpoint. |
+| `restoreCombat(name)` | 1 | nil | Restores a named combat checkpoint. |
 
 `target` is the built-in `player` or `enemy` (printed as `<enemy hp=40 block=0>`). `n` must be a whole number, zero or more. `deal`, `block`, `draw`, `player` and `enemy` stay reserved words; the parser accepts them as names so they can be used like the other natives.
 
 Output stays the `print` statement. No native writes to stdout, so `print str(5) + " hp";` prints `5 hp`. A wrong argument count is the usual runtime error, for example `Expected 0 arguments but got 1.` for `clock(1)`.
+
+### Combat definitions and reports
+
+Card and enemy names in declarations are identifiers. Cost and HP are nonnegative whole numbers evaluated when the definition runs. Effects and intents run in the declaration's lexical scope with `actor` and `target` bound for that action. `play` returns `false` when the copy is absent from the owner's hand or the current energy is too low. Each `turn` starts with 3 energy and clears both combatants' block on exit.
+
+Save and restore checkpoints inside turns or outside turns. A saved checkpoint can be restored repeatedly in the same kind of context. It preserves combatant references and card identities while restoring names, intents, HP, block, piles and any active turn energy. Script bindings and the event history continue from the current run.
+
+Launch `./run --trace-combat examples/authored_duel.crd` to see damage, block absorption, draws, energy changes and checkpoint restores. `./run --battle-report examples/authored_duel.crd` produces JSON with `turns`, `winner`, `player`, `enemy`, `events` and `output`. The summary follows the built-in combatants. Winner values are `player`, `enemy`, `draw` (both at zero HP), and `undecided` (both alive). Turns and events count executed actions, including actions replayed after a restore. `output` holds values from `print` formatted as strings.
 
 ### Deep recursion
 
 Each script run or REPL session starts with a limit of 1000 active calls. Use `setCallDepthLimit(2500)` to raise it for the current run or session. The setter returns the old limit, so `var previous = setCallDepthLimit(2500);` lets you restore it later with `setCallDepthLimit(previous);`.
 
 The setting takes effect on the next call, and calls already in progress can finish. The setter itself remains callable at the limit. An ordinary call that would exceed the limit raises `[line N] Runtime error: Stack overflow.` and exits 70 in file mode. The REPL returns to the prompt with its current setting.
+
+The parser also rejects source that exceeds its fixed syntax nesting budget of 1000 levels. This applies to statements and expression trees and is independent of the runtime call limit.
 
 ### Truthiness
 Only `false` and `nil` are falsey. Everything else is truthy, including `0`, `""`, and `"false"`. So `!0` is `false` and `!nil` is `true`. This is the Lox rule, written once in one function (`isTruthy`).
@@ -472,10 +508,12 @@ python3 run_tests.py tests/lab2
 python3 run_tests.py tests/lab3
 python3 run_tests.py tests/lab4
 python3 run_tests.py tests/lab5
+go test ./...
+bash tests/combat_modes.sh
 ```
 
-Lab 3 uses inline `// expect: value`, `// expect error: message` (exit 65), and `// expect runtime error: message` (exit 70). Error annotations contain message text without line prefixes. Keep one error annotation per file. To verify an assertion is active, temporarily change an expected value, confirm the harness fails, restore it, and rerun. CI runs all six folders (lab0 through lab5)
-```
+Lab 3 uses inline `// expect: value`, `// expect error: message` (exit 65), and `// expect runtime error: message` (exit 70). Error annotations contain message text without line prefixes. Keep one error annotation per file. To verify an assertion is active, temporarily change an expected value, confirm the harness fails, restore it, and rerun. CI runs all six folders (lab0 through lab5).
+
 ### Inline annotations (Labs 3 and 4)
 tests/lab4 runs plain ./run <file>, no flag.
 
@@ -487,6 +525,10 @@ tests/lab4 runs plain ./run <file>, no flag.
 Error tests are one case per file, and the annotation holds only the message, never the `[line N]` prefix.
 
 ## Sample code
+
+Run the [authored duel](examples/authored_duel.crd) with `./run examples/authored_duel.crd`. It defines a card and an enemy, restores a turn checkpoint, replays a hand, and prints an interpolated tooltip. The [enemy AI example](examples/enemy_ai.crd) also runs with `./run examples/enemy_ai.crd`.
+
+The following input illustrates token output for an early syntax sketch.
 
 ```
 card "Strike" {
@@ -523,16 +565,14 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 
 ## Known limitations
 
-- No string escape sequences.
 - Strings cannot span lines.
 - Decimals must have a present whole number followed by '.' then one digit after it(Defense mechanism; poka-yoke)
 - If a file has any lexical error, no tokens are printed for it: the whole file is rejected ("nothing about a rejected file belongs on stdout").
 - No block comments.
-- `enemy`/`intent`/`artifact`/`elixir` are reserved keywords but their
-  runtime semantics will be implemented later on.
+- `artifact`, `elixir`, and `apply` are reserved for future mechanics.
 - The REPL reads one line per entry, so a block has to fit on one line there.
 - The call-depth setting is capped at 10000 to limit growth of the host stack.
-- `player` (80 HP, 10 cards in the draw pile) and `enemy` (40 HP) have fixed starting stats. Piles are counts, not cards, and block never expires until `turn` blocks exist.
+- A fresh run starts with the player at 80 HP and a 10-card starter pile, and the enemy at 40 HP. `addCard` builds on the starter pile and `summon` supplies custom enemy stats.
 - `turn`, `block`, `card`, `enemy`, `player` and the other domain keywords are
   reserved, so they can't be used as variable names.
 
@@ -545,6 +585,7 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 | Lab 3 | Evaluator: `--eval`, value printing rules, truthiness, runtime errors (exit 70), division by zero is an error. REPL prints values. |
 | Lab 4 | Statements and state: `print` and expression statements, `var` declarations, variable lookup, assignment with parse-time target check. Plain `./run <file>` executes a script. Syntax errors recover at statement boundaries; all are reported before exit 65. |
 | Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, short-circuit `and`/`or`, function calls with arity checks, native functions including `clock`, `str` and `setCallDepthLimit`, and a call-depth guard that defaults to 1000. |
+| Combat authoring | Added card effects, enemy intents, checkpoints, tracing, JSON battle reports, full-script inspection, and string interpolation. |
 
 ## Bug log
 
