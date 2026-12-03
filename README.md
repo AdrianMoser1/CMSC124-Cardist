@@ -45,12 +45,12 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 
 | Category | Token types | Why it earns its place |
 |---|---|---|
-| Grouping | `LEFT_PAREN` `RIGHT_PAREN` | expression grouping and (later) call arguments |
+| Grouping | `LEFT_PAREN` `RIGHT_PAREN` | expression grouping and call arguments |
 | Blocks | `LEFT_BRACE` `RIGHT_BRACE` | block delimiters; braces do the scoping since whitespace is not significant |
 | Arithmetic | `PLUS` `MINUS` `STAR` `SLASH` | the four arithmetic operators |
 | Comparison / logic | `BANG` `BANG_EQUAL` `EQUAL_EQUAL` `GREATER` `GREATER_EQUAL` `LESSER` `LESSER_EQUAL` | comparisons and logical negation |
-| Assignment | `EQUAL` | assignment, and `cost = 1` style declarations |
-| Punctuation | `COMMA` `COLON` `SEMI_COLON` | `COMMA` for argument/parameter lists; `COLON` and `SEMI_COLON` are scanned and reserved |
+| Assignment | `EQUAL` | assignment, and `var x = 1;` style declarations |
+| Punctuation | `COMMA` `COLON` `SEMI_COLON` | `COMMA` for argument/parameter lists, `COLON` is scanned and reserved, and `SEMI_COLON` terminates simple statements |
 | Literals | `IDENTIFIER` `STRING` `NUMBER` | names, text, and numbers |
 | General keywords | `VAR` `IF` `ELSE` `ELSEIF` `SWITCH` `WHILE` `FOR` `BREAK` `CONTINUE` `FUNC` `RETURN` `PRINT` `TRUE` `FALSE` `NIL` `AND` `OR` | general-purpose control flow and values |
 | Domain keywords | `CARD` `ENERGY` `COST` `ENEMY` `INTENT` `ARTIFACT` `ELIXIR` `DEAL` `BLOCK` `APPLY` `DRAW` `BANISH` `TURN` `PLAYER` `EFFECT` | combat vocabulary (see design rationale) |
@@ -58,13 +58,15 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 
 ### Keywords
 
+All 32 keywords tokenize. The 18 marked scanner-only are reserved and have no executable behavior.
+
 | Keyword | Purpose |
 |---|---|
 | var | declares a variable |
 | if | conditional branch |
-| elseif | n or more alternate branch |
+| elseif | adds an alternate branch with its own condition |
 | else | last alternate branch |
-| switch | multiple alternate branching |
+| switch | scanner-only |
 | while | loop |
 | true | boolean literal |
 | false | boolean literal |
@@ -74,24 +76,24 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | func | identify to be a function that can be called |
 | print | prints for user view |
 | return | return a value when from function |
-| for | predetermined looping |
-| break | disrupt the flow of iteration |
-| continue | skip the current iteration |
-| card | declares a card definition block |
-| energy | refers to current energy pool |
-| cost | declares a card's energy cost |
-| enemy | declares an enemy definition block |
-| intent | declares an enemy's telegraphed next action |
-| artifact | declares an artifact definition block |
-| elixir | declares an elixir definition block |
-| deal | deals damage |
-| block | grants block (damage mitigation) |
-| apply | applies a status effect (e.g. weak, vulnerable, poison) |
-| draw | draws a card |
-| banish | removes a card from the fight entirely |
-| turn | marks a turn-scoped block |
-| player | refers to the player entity |
-| effect | works alongside with apply to put a status in an entity |
+| for | looping with optional initializer, condition and increment |
+| break | scanner-only |
+| continue | scanner-only |
+| card | scanner-only |
+| energy | scanner-only |
+| cost | scanner-only |
+| enemy | scanner-only |
+| intent | scanner-only |
+| artifact | scanner-only |
+| elixir | scanner-only |
+| deal | scanner-only |
+| block | scanner-only |
+| apply | scanner-only |
+| draw | scanner-only |
+| banish | scanner-only |
+| turn | scanner-only |
+| player | scanner-only |
+| effect | scanner-only |
 
 ### Operators
 
@@ -117,7 +119,7 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | `{` `}` | LEFT_BRACE, RIGHT_BRACE | blocks |
 | `,` | COMMA | separator in lists |
 | `:` | COLON | reserved |
-| `;` | SEMI_COLON | required in scripts; optional in --parse and --eval |
+| `;` | SEMI_COLON | required after simple statements in scripts and optional in --parse and --eval |
 
 ### Literals
 
@@ -133,8 +135,8 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 
 ### Identifiers
 
-- Start characters: letters, `_`
-- Continue characters: letters, digits, `_`
+- Start characters: ASCII letters (`A`–`Z`, `a`–`z`), `_`
+- Continue characters: ASCII letters, ASCII digits (`0`–`9`), `_`
 - Case-sensitive: yes
 - No reserved-word prefixing restriction — `energy_gained` and `intent_next`
   scan as identifiers, not as keyword-plus-suffix.
@@ -151,7 +153,7 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 
 - Whitespace significant: no, beyond separating tokens
 - Expression separation: the parser consumes a complete expression, optionally consumes one `;`, then starts the next expression. Newlines are whitespace, not separators. Use `;` between expressions to make boundaries explicit; `1 -2` is one subtraction expression, while `1; -2;` is two expressions.
-- Statement terminator: none at the scanner/token level (newline-agnostic; block scoping does the work). `--parse` (Lab 2) does require `;` after every top-level expression — it's how a `.crd` file with multiple expressions gets split into separate parse trees, one printed line per expression. Also, statement mode requires ';'.
+- Statement terminator: `;` is optional in `--parse` and `--eval`. Statement mode requires `;` after a variable declaration, `print`, `return`, or an expression statement.
 - Block delimiters: braces `{ }`
 - Grouping delimiters: parentheses `( )`
 
@@ -170,10 +172,10 @@ Fields, in order: token type, the raw source text, the literal value (`null` for
 ```
 
 - A parenthesized group in the source becomes `(group <inner>)` in the output, since the printed tree has no parentheses of its own to reuse.
-- Numbers always print with a decimal point, even whole ones: `6` prints as `6.0`. This stays fixed for the rest of the semester per the Known limitations note on number-format drift.
-- Strings and identifiers print as their own bare text, with no surrounding quotes — see the Grammar section's note on identifiers for why that's currently ambiguous between the two.
-- A file is parsed into one `Program` AST root containing its expressions in source order; the printer emits one line per child expression. See Whitespace and termination for boundaries.
-- A file is split into separate expressions by `;`; see Whitespace and termination.
+- Numbers always print with a decimal point, even whole ones: `6` prints as `6.0`.
+- Strings and identifiers print as their own bare text, with no surrounding quotes.
+- An expression-mode file is parsed into one `Program` AST root containing its expressions in source order; the printer emits one line per child expression. See Whitespace and termination for boundaries.
+- A semicolon can separate expressions in expression mode. See Whitespace and termination.
 - A rejected file prints nothing to stdout — diagnostics go to stderr only, per Errors and diagnostics.
 
 ## Errors and diagnostics
@@ -194,14 +196,14 @@ Runtime errors print on stderr in the form `[line 3] Runtime error: Operands mus
 
 ### Error recovery
 
-After a syntax error the parser calls `synchronize()` to find where the next statement can start, then keeps parsing. One run reports every syntax error.
+After a syntax error the parser calls `synchronize()` to find where the next statement can start, then keeps parsing. Recovery is best effort and may skip some syntax errors. The token-skipping steps below apply when recovery starts before EOF and away from an open block's closing `}`. Recovery can also stop at a brace or EOF.
 
 - `synchronize()` always consumes at least one token first. A bad token can never be read twice, so recovery cannot loop forever or hit the harness 15-second limit.
 - It then drops tokens until it has just passed a `;`, or the next token is a statement-start keyword (`var`, `print`, `if`, `while`, `for`, `return`, `func`, and the other keywords listed in `synchronize()`).
 - Errors print to stderr as found. If there was any, the script exits 65 and nothing runs, so stdout stays empty.
 ## Grammar
 
-Cardist's expression grammar, in the textbook's `*`/`?`/`|` shorthand. Terminals are quoted; non-terminals aren't. Rules are ordered from lowest precedence (`program`) to highest (`primary`); each rule delegates to the one below it, which is what makes precedence a consequence of call order rather than a checked table. 
+Cardist's expression grammar, in the textbook's `*`/`?`/`|` shorthand. Terminals are quoted; non-terminals aren't. The expression rules are ordered from lowest precedence (`assignment`) to highest (`primary`); each delegates to a tighter rule, which is what makes precedence a consequence of call order rather than a checked table.
 
 ```
 script      → declaration* EOF
@@ -211,7 +213,8 @@ parameters  → IDENTIFIER ( "," IDENTIFIER )*
 varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
 statement   → ifStmt | whileStmt | forStmt | printStmt | returnStmt | block | exprStmt
 returnStmt  → "return" expression? ";"
-ifStmt      → "if" "(" expression ")" statement ( "else" statement )?
+ifStmt      → "if" ifTail
+ifTail      → "(" expression ")" statement ( "elseif" ifTail | "else" statement )?
 whileStmt   → "while" "(" expression ")" statement
 forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
               expression? ";" expression? ")" statement
@@ -219,10 +222,10 @@ block       → "{" declaration* "}"
 printStmt   → "print" expression ";"
 exprStmt    → expression ";"
 
-program     → ( expression ";"? )* EOF      // --parse and --eval only
+program     → ( expression ";"? )* EOF      // --parse, --eval and expression-mode REPL input
 
 expression  → assignment
-assignment  → assignment | or
+assignment  → or ( "=" assignment )?
 or          → and ( "or" and )*
 and         → equality ( "and" equality )*
 equality    → comparison ( ( "!=" | "==" ) comparison )*
@@ -236,25 +239,26 @@ primary     → NUMBER | STRING | IDENTIFIER
             | "true" | "false" | "nil"
             | "(" expression ")"
 ```
-Plain file execution uses script, whose statements require semicolons.
+Plain file execution uses script, whose variable declarations, print, return and expression statements require semicolons.
 print evaluates an expression and prints its value. An expression
 statement evaluates its expression and discards the result.
 
 The existing expression-program grammar remains in use for --parse
 and --eval, preserving the earlier labs' behavior.
 
-- `or` and `and` are Cardist's own precedence levels, sitting above `equality`, matching the keyword operators in the Operators table. Lox's grammar doesn't have them at the expression level.
+- `or` and `and` are Cardist's own precedence levels, sitting above `equality`, matching the keyword operators in the Operators table.
 - `and`/`or` are word tokens (`TOKEN_AND`, `TOKEN_OR`), not symbols — the grammar quotes them as literals the same way it quotes `"+"`, since they're still terminals from the parser's point of view.
-- `primary` accepts a bare `IDENTIFIER` as a variable reference. In a script it reads the binding; a name never declared is a runtime error (exit 70).- Conditional branches evaluate truthiness with the same rule as Lab 3: only `false` and `nil` are falsey. A `0`, an empty string, and a nonempty string all count as truthy.
-- `if` has an optional `else`; `elseif` is parsed as `else` followed by another `if`, so the `else` always binds to the nearest matching `if` (the dangling-else rule).
+- `primary` accepts a bare `IDENTIFIER` as a variable reference. In a script it reads the binding; a name with no binding is a runtime error (exit 70).
+- Conditional branches evaluate truthiness with the same rule as Lab 3: only `false` and `nil` are falsey. A `0`, an empty string, and a nonempty string all count as truthy.
+- `if` has an optional `else`; `elseif` is a single keyword that produces the same nested `if` as `else if`, and the `else` always binds to the nearest matching `if` (the dangling-else rule).
 - A `{ }` body gets a fresh scope each pass, so a `var` inside it is gone after the loop.
 - Left recursion is avoided throughout: every binary rule calls its next-tighter neighbor before it can loop, and `unary`'s self-reference always consumes a `!` or `-` first.
 - Repetition is imperative: `while` re-checks its condition before every pass
   and runs the body only while it is truthy (only `false` and `nil` are falsey).
 - `for` is desugared in the parser (`parser/for_stmt.go`); there is no `for` node and the evaluator has no `for` case:
   `for (init; cond; incr) body` becomes `{ init; while (cond) { body; incr; } }`.
-  - Every clause is optional. An empty condition becomes `true`, so `for (;;)` loops forever.
-  - The outer block holds `init`, so a loop variable declared there is gone after the loop (`print i;` after it is `Undefined variable 'i'.`).
+  - Every clause is optional. An empty condition becomes `true`, so `for (;;)` can loop forever.
+  - The outer block holds `init`, so a loop variable declared there is gone after the loop (`print i;` after it is `Undefined variable 'i'.` if no outer binding exists).
   - `init` is a `var` declaration, an expression statement, or just `;`.
 - `and` and `or` parse as ordinary `BinaryExpr` nodes. The short-circuit happens in the evaluator, which skips the right operand when the left already decides. `or` sits below `and`, so `a or b and c` is `a or (b and c)`.
 - `func` declares a named function. It is a declaration like `var`, and its
@@ -283,14 +287,13 @@ and --eval, preserving the earlier labs' behavior.
   block, so there is one `i` and every closure sees its final value. To give
   each pass its own value, copy it into a `var` inside the body
   (`tests/lab5/loop_closures.crd`).
-- `for` comes in Week 2, desugared to `while`.
 
 `program` accepts zero or more expressions with optional semicolons. An empty or comment-only program succeeds without output. The AST has one `Program` root; `--parse` prints each expression subtree on its own line.
 
-`program`'s `;`-per-expression rule is what `./run --parse` uses to split a `.crd` file into separate trees, one printed line per expression (see Whitespace and termination).
+`./run --parse` consumes an optional `;` after each complete expression (see Whitespace and termination).
 ### Declarations and assignment
 
-- `var` is legal only where a `declaration` is allowed: the top level of a script. It is not an expression, so `print var x;` and `1 + var x;` are syntax errors.
+- `var` is legal at the top level of a script, inside a block (including a function body), and in a `for` initializer. It is not an expression, so `print var x;` and `1 + var x;` are syntax errors.
 - The assignment target is checked while parsing, not while running. The parser reads the left side as a normal expression first. If `=` follows, it accepts the left side only when it is a bare identifier. `1 = 2`, `a + b = c` and `(a) = 1` give `Invalid assignment target.` on stderr and exit 65, before any statement runs.
 
 ## Semantics
@@ -300,9 +303,10 @@ and --eval, preserving the earlier labs' behavior.
   statements run in order; values are dynamically typed.
 - **Mutability:** every variable is mutable through `=`. There are no
   constants. A value's type can change too (`x = 1; x = "one";`).
-- **Output:** in a file, only `print` writes to stdout; an expression
+- **Output:** in a script file, only `print` writes to stdout; an expression
   statement like `2 + 3;` runs and its value is thrown away. In the REPL, a
-  bare expression (`x + 1;` or `x + 1`) also prints its value.
+  top-level expression statement (`x + 1;`) or a bare expression (`x + 1`)
+  also prints its value. Entering `2 + 3` prints `5`.
 
 ### Scope rule: static (lexical)
 Cardist uses static, or lexical, scope. A name means whatever it meant
@@ -334,6 +338,9 @@ scope, since every block is also run where it is written. Functions (Lab 5)
 can: `tests/lab5/lexical_scope.crd` calls a function from a scope that has
 its own `a`, and the function still sees the `a` from where it was
 defined.
+
+A function captures the environment where its declaration runs. Each call creates a fresh scope linked to that captured environment. Lookup starts in the call's own scope and walks the captured chain live. If an enclosing local declaration has yet to run, lookup finds the nearest existing binding farther out or raises `Undefined variable` if none exists. After the declaration runs, the same closure sees the new local binding. `tests/lab5/late_local_capture.crd` exercises both calls.
+
 ### Scope, binding and lifetime
 - Assignment never creates a binding. Redeclaring in the same scope overwrites.
 - Names, values and types are bound at run time; values and types can change.
@@ -342,24 +349,26 @@ defined.
   `defer`, including on errors). Leaving a block only ends visibility: the Go
   map is freed later by the garbage collector, and a closure can keep it
   alive. `block_scope_ends.crd` tests the visibility half;
-  `tests/lab5/closure_capture.crd` tests the storage half.
+  `tests/lab5/closure_capture.crd` tests the storage half. A function call
+  also restores the previous scope when it exits, including after a runtime
+  error in the REPL.
 - `var x;` is `nil`. Undefined names are runtime errors (exit 70), which keeps
   Lab 5 recursion working without a resolver pass.
 - The REPL shares one evaluator; a top-level `expr;` or a bare `expr` prints.
 ### Evaluation model
-The parser builds one tree per file. `Program` is the root node; its children are the file's expressions in source order, and every other node (`LiteralExpr`, `UnaryExpr`, `BinaryExpr`, `GroupingExpr`) holds its operands as child nodes. Two visitors walk that same tree: `AstPrinter` (`--parse`) and `Evaluator` (`--eval` and the REPL). The evaluator is a post-order traversal: each node evaluates its children first, then does its own work, so `*` in `2 + 3 * 4` is computed before `+`. `and` / `or` are the exception, because they skip the right child when the left already decides the result.
+The parser builds one tree per file. In expression mode, the root's children are the file's expressions in source order, and operand-bearing nodes (`UnaryExpr`, `BinaryExpr`, `GroupingExpr`) hold their operands as child nodes. Two visitors walk that same tree: `AstPrinter` (`--parse`) and `Evaluator` (`--eval` and the REPL). The evaluator is a post-order traversal: each node evaluates its children first, then does its own work, so `*` in `2 + 3 * 4` is computed before `+`. `and` / `or` are the exception, because they skip the right child when the left already decides the result. The root is `Program` in expression mode and `Script` in script mode.
 
-A runtime error is raised as a `RuntimeError` carrying the operator token (for the line number) and caught in exactly one place, `Evaluator.Evaluate`. The REPL prints it and continues; `--eval` prints it and exits 70.
+An expression's runtime error is raised as a `RuntimeError` carrying the relevant token (for the line number) and caught in exactly one place, `Evaluator.Evaluate`. The REPL prints it and continues; `--eval` prints it and exits 70.
 
 ### Value representation
-Every runtime value is Go's `any`, holding exactly one of `float64`, `string`, `bool`, or `nil`. This is the uniform storage the evaluator returns. Go type switches (`v.(type)`) are the runtime interrogation (`+` uses one to choose between adding and concatenating). Arithmetic converts back out with a type assertion (`v.(float64)`). Go's `any` is the idiomatic answer here: it is Go's own uniform-storage type, so we don't need a hand-rolled tagged struct.
+Every runtime value is Go's `any`, holding exactly one of `float64`, `string`, `bool`, `nil`, or a reference to a user-defined or native function. This is the uniform storage the evaluator returns. Go type switches (`v.(type)`) and type assertions are the runtime interrogation (`+` uses type assertions to choose between adding and concatenating). Arithmetic converts back out with a type assertion (`v.(float64)`). Go's `any` is the idiomatic answer here: it is Go's own uniform-storage type, so we don't need a hand-rolled tagged struct.
 
 ### Evaluation order
-Left to right, always. For a binary expression the left operand is fully evaluated, then the right, and only then are the operand types checked. Operands are evaluated before type checks, so the checks run on values, never on the tree. Nothing in Lab 3 can observe the order, but it is fixed now so it will not change when functions with side effects arrive.
+Left to right, always. For an ordinary binary expression the left operand is fully evaluated, then the right, and only then are the operand types checked. Operands are evaluated before type checks, so the checks run on values, never on the tree. With functions that have side effects, this order is observable.
 
 ### Values and traversal
 
-Runtime values use Go `any`: numbers are `float64`, strings are `string`, booleans are `bool`, and `nil` represents absence. `Expr.Accept` and visitor methods return `any` so the AST printer can return text while the evaluator returns runtime values. Operators retain their scanner token, including `Line`, for diagnostics.
+Runtime values use Go `any`: numbers are `float64`, strings are `string`, booleans are `bool`, and `nil` represents absence. Function values hold references to user-defined or native functions. `Expr.Accept` and visitor methods return `any` so the AST printer can return text while the evaluator returns runtime values. Operators retain their scanner token, including `Line`, for diagnostics.
 
 The evaluator walks each expression AST recursively. Literals return their value; grouping returns its inner value. Unary operators evaluate their operand first. Ordinary binary operators evaluate the left operand, then the right, then apply the operator. Program expressions run in source order.
 
@@ -371,7 +380,7 @@ The evaluator walks each expression AST recursively. Literals return their value
 | `-`, `*`, `/` | Require two numbers. Division by zero is a runtime error. |
 | Unary `-` | Requires a number and negates it. |
 | `<`, `<=`, `>`, `>=` | Require two numbers and return a boolean. |
-| `==`, `!=` | Compare values of matching types; unlike types are unequal. `nil == nil` is true. Strings compare by content. |
+| `==`, `!=` | Compare values of matching types; unlike types are unequal. `nil == nil` is true. Strings compare by content. Functions compare by identity. |
 | `!` | Negates the operand's truthiness. |
 | `and` | Returns the left operand if falsey; otherwise evaluates and returns the right operand. |
 | `or` | Returns the left operand if truthy; otherwise evaluates and returns the right operand. |
@@ -398,11 +407,15 @@ Natives are Go code behind the same `Callable` interface user functions use, so 
 | `clock()` | 0 | number | Wall-clock time in seconds. Compare two readings; never expect an exact value. |
 | `str(x)` | 1 | string | Any value formatted exactly as `print` shows it: `str(5)` is `"5"`, `str(nil)` is `"nil"`. |
 
-Output stays the `print` statement. No native writes to stdout, so `print str(5) + " hp";` prints `5 hp`. A wrong argument count is the usual runtime error, for example `Expected 0 arguments but got 1.` for `clock(1)`.
+In script files, output stays the `print` statement. No native writes to stdout, so `print str(5) + " hp";` prints `5 hp`. A wrong argument count is the usual runtime error, for example `Expected 0 arguments but got 1.` for `clock(1)`.
+
+### Combat vocabulary
+
+Scripts track combat state with their own variables and functions. The scanner reserves `player` and `enemy`, and the parser does not recognize them as combatants or accept enemy definition blocks. `deal(target, n)`, `block(target, n)` and `draw(target, n)` are unavailable as natives. `deal 6 to enemy` is also unsupported.
 
 ### Deep recursion
 
-The evaluator counts active calls. Past 1000 nested calls it raises `[line N] Runtime error: Stack overflow.` and exits 70. Go cannot recover from a real stack overflow (it crashes with a Go trace and the wrong exit code), so the counter trips first. Ordinary recursion such as `fib(20)` stays far below the limit.
+The evaluator counts active calls. Past 1000 nested calls it raises `[line N] Runtime error: Stack overflow.` and a file run exits 70. Go cannot recover from a real stack overflow (it crashes with a Go trace and the wrong exit code), so the counter trips first. Ordinary recursion such as `fib(20)` stays far below the limit.
 
 ### Truthiness
 Only `false` and `nil` are falsey. Everything else is truthy, including `0`, `""`, and `"false"`. So `!0` is `false` and `!nil` is `true`. This is the Lox rule, written once in one function (`isTruthy`).
@@ -417,20 +430,20 @@ Only `false` and `nil` are falsey. Everything else is truthy, including `0`, `""
 | `==` `!=` | any two values | never an error |
 
 - `+` does not coerce: `"a" + 1` is a runtime error.
-- Equality compares by value, never by reference, so `"ab" == "ab"` is `true`.
+- Equality compares primitives by value, so `"ab" == "ab"` is `true`. Functions compare by identity, so an alias compares equal to the original function and separately created closures compare unequal.
 - Mismatched types are simply unequal: `1 == "1"` is `false`, not an error. `nil == nil` is `true`.
 
 ### `and` / `or`
 Short-circuiting, and they return the deciding operand rather than a boolean: `nil or "x"` is `x`, `false and 1` is `false`, `1 and 2` is `2`. The right side is not evaluated when the left already decides the result. Truthiness is the same `isTruthy` rule as `!`.
 
 ### Division by zero
-Division by zero is a runtime error: `[line N] Runtime error: Division by zero.`, exit 70. We rejected the IEEE 754 route (printing `Infinity`) because Cardist scripts compute damage, block and costs. An `Infinity` or `NaN` would flow silently into a later calculation, while an error points at the faulty line immediately.
+Division by zero is a runtime error: `[line N] Runtime error: Division by zero.`, exit 70 in file mode. We rejected the IEEE 754 route (printing `Infinity`) because Cardist scripts compute damage, block and costs. An `Infinity` or `NaN` would flow silently into a later calculation, while an error points at the faulty line immediately.
 
 ### Internal failures
-If the evaluator itself hits an unexpected Go panic, it is caught at the single `Evaluate` entry point and reported as a runtime error (exit 70) instead of a stack trace.
+If the evaluator itself hits an unexpected Go panic during expression evaluation, it is caught at the single `Evaluate` entry point and reported as a runtime error (exit 70 in file mode) instead of a stack trace.
 
 ### Statement terminator and identifiers
-A `;` after an expression is optional; the parser consumes it if present, so each expression in a file is evaluated and printed in source order. The test files in `tests/lab3` end every expression in `;` for readability.
+In `--eval`, a `;` after an expression is optional; the parser consumes it if present, so each expression in a file is evaluated and printed in source order. Most test files in `tests/lab3` end expressions in `;` for readability.
 
 ### Errors and execution
 
@@ -493,6 +506,8 @@ card "Strike" {
 same way — `intent`, `if`, `turn`, `player`, and comparison operators
 all resolve to their own token types.)
 
+The Strike example only demonstrates tokenization.
+
 Output (`--tokenize` on just the "Strike" card above):
 
 ```
@@ -517,11 +532,12 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 
 - No string escape sequences.
 - Strings cannot span lines.
-- Decimals must have a present whole number followed by '.' then one digit after it(Defense mechanism; poka-yoke)
+- Decimals must have a present whole number followed by '.' then at least one digit after it(Defense mechanism; poka-yoke)
 - If a file has any lexical error, no tokens are printed for it: the whole file is rejected ("nothing about a rejected file belongs on stdout").
 - No block comments.
 - `enemy`/`intent`/`artifact`/`elixir` are reserved keywords but their
-  runtime semantics will be implemented later on.
+  runtime semantics are unimplemented.
+- Numeric overflow can yield `Infinity`. Arithmetic on infinite amounts, such as `Infinity - Infinity`, can leave script-managed combat stats as `NaN`.
 - The REPL reads one line per entry, so a block has to fit on one line there.
 - Calls nest at most 1000 deep. A program that needs deeper recursion hits `Stack overflow.`
 - `turn`, `block`, `card`, `enemy`, `player` and the other domain keywords are
