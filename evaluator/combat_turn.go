@@ -2,24 +2,39 @@ package evaluator
 
 import "cardist/parser"
 
-func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) error {
+func (e *Evaluator) executeTurn(stmt *parser.TurnStmt) (err error) {
 	if e.turnEnergy != nil {
 		return &RuntimeError{Token: stmt.Keyword, Message: "Can't start a turn inside another turn."}
 	}
-	energy := float64(3)
+	player := e.combatants[0]
+	energy := player.energy
 	e.turnEnergy = &energy
 	e.combatTurns++
 	defer func() {
 		e.turnEnergy = nil
-		playerBlock, enemyBlock := e.combatants[0].block, e.combatants[1].block
-		// Globals can be rebound in scripts, so reset the original combatants.
-		for _, entity := range e.combatants {
-			entity.block = 0
-		}
-		e.recordCombat("turn-end", "turn ended with %g energy, clearing %g player block and %g enemy block", energy, playerBlock, enemyBlock)
+		e.recordCombat("turn-end", "turn ended with %g energy (%g player block, %g enemy block)", energy, player.block, e.combatants[1].block)
 	}()
 	e.recordCombat("turn-start", "turn started with %g energy", energy)
-	return e.executeBlock(stmt.Body, NewEnvironment(e.env))
+	defer recoverRuntimeError(&err)
+	for _, name := range player.artifacts {
+		effect := e.items[name].effect
+		e.recordCombat("artifact", "%s triggered %s", player.name, name)
+		e.call(effect, []any{player}, effect.decl.Name)
+	}
+
+	err = e.executeBlock(stmt.Body, NewEnvironment(e.env))
+	_, returned := err.(*returnSignal)
+	if err == nil || returned || err == breakSignal || err == continueSignal {
+		// Globals can be rebound in scripts, so reset the original combatants.
+		enemy := e.combatants[1]
+		enemy.block = 0
+		if intent := enemy.intent; intent != nil && intent.Arity() == 0 && enemy.hp > 0 {
+			e.runIntent(enemy, player, intent.decl.Name)
+		}
+		e.tickStatuses()
+		player.block = 0
+	}
+	return err
 }
 
 func (e *Evaluator) activeEnergy() *float64 {

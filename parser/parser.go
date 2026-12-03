@@ -187,7 +187,8 @@ func (p *Parser) primary() Expr {
 
 	// Added: Match identifiers (variable names) and store their lexeme string
 	if p.match(scanner.TOKEN_IDENTIFIER, scanner.TOKEN_DEAL, scanner.TOKEN_BLOCK, scanner.TOKEN_DRAW,
-		scanner.TOKEN_PLAYER, scanner.TOKEN_ENEMY, scanner.TOKEN_ENERGY, scanner.TOKEN_COST, scanner.TOKEN_BANISH) {
+		scanner.TOKEN_PLAYER, scanner.TOKEN_ENEMY, scanner.TOKEN_ENERGY, scanner.TOKEN_COST, scanner.TOKEN_BANISH,
+		scanner.TOKEN_APPLY) {
 		return &VariableExpr{Name: p.previous()}
 	}
 
@@ -292,7 +293,7 @@ func (p *Parser) synchronize() {
 			scanner.TOKEN_SWITCH, scanner.TOKEN_WHILE, scanner.TOKEN_PRINT, scanner.TOKEN_RETURN,
 			scanner.TOKEN_BREAK, scanner.TOKEN_CONTINUE,
 			scanner.TOKEN_FOR, scanner.TOKEN_FUNC, scanner.TOKEN_CARD, scanner.TOKEN_ENEMY,
-			scanner.TOKEN_ARTIFACT, scanner.TOKEN_ELIXIR, scanner.TOKEN_TURN,
+			scanner.TOKEN_ARTIFACT, scanner.TOKEN_ELIXIR, scanner.TOKEN_TURN, scanner.TOKEN_EFFECT,
 			scanner.TOKEN_LEFT_BRACE:
 			return
 		case scanner.TOKEN_RIGHT_BRACE:

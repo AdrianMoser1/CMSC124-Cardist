@@ -16,7 +16,7 @@ var second = addCard(player, Jab);
 
 turn {
     runIntent(enemy, player);
-    draw(player, 12);
+    draw(player, 2);
     saveCombat("opening hand");
     play(player, first, enemy);
     restoreCombat("opening hand");

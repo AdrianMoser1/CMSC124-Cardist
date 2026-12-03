@@ -1,3 +1,6 @@
+enemy "Target" { hp 40; }
+card "Strike" { cost 1; }
+deck(player, "Strike", 3);
 draw(player, 2);
 var first = hand(player, 0);
 var second = hand(player, 1);
@@ -13,7 +16,7 @@ turn {
     deal(enemy, 10);
     restoreCombat("opening");
     print enemy == liveEnemy; // expect: true
-    print enemy; // expect: <enemy hp=40 block=2>
+    print enemy; // expect: <Target hp=40 block=2>
     print energy(); // expect: 3
     print hand(player, 0) == first and hand(player, 1) == second; // expect: true
     print hand(player, 2); // expect: nil
@@ -27,5 +30,5 @@ saveCombat("after");
 enemy Dummy { hp = 5; intent { deal(target, 2); } }
 summon(Dummy);
 restoreCombat("after");
-print liveEnemy; // expect: <enemy hp=40 block=0>
+print liveEnemy; // expect: <Target hp=40 block=0>
 print runIntent(liveEnemy, player); // expect: nil

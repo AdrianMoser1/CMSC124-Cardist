@@ -1,0 +1,61 @@
+var hp = 20;
+var order = "";
+player { hp hp; }
+
+effect "Poison" (target, stacks) {
+    order = order + " poison";
+    deal(target, stacks);
+}
+effect "Ward" (target, stacks) {
+    order = order + " ward";
+    block(target, stacks);
+}
+{
+    var healing = 1;
+    effect "Regen" (target, stacks) {
+        order = order + " regen";
+        if (target == player) {
+            hp = hp + stacks * healing;
+            player { hp hp; }
+        }
+    }
+    healing = 2;
+}
+enemy "Cultist" {
+    hp 20;
+    intent {
+        order = "intent";
+        hp = hp - deal(player, 4);
+    }
+}
+
+print stacks(enemy, "Poison"); // expect: 0
+print apply(enemy, "Ward", 0); // expect: 0
+print apply(enemy, "Poison", 1); // expect: 1
+print apply(player, "Regen", 2); // expect: 2
+print apply(player, "Ward", 1); // expect: 1
+print apply(enemy, "Poison", 2); // expect: 3
+
+turn {}
+print order; // expect: intent regen ward poison
+print player; // expect: <player hp=20 block=0>
+print enemy; // expect: <Cultist hp=17 block=0>
+print stacks(player, "Regen"); // expect: 1
+print stacks(player, "Ward"); // expect: 0
+print stacks(enemy, "Poison"); // expect: 2
+
+turn {}
+print order; // expect: intent regen poison
+print player; // expect: <player hp=18 block=0>
+print enemy; // expect: <Cultist hp=15 block=0>
+print stacks(player, "Regen"); // expect: 0
+print stacks(enemy, "Poison"); // expect: 1
+
+turn {}
+print order; // expect: intent poison
+print enemy; // expect: <Cultist hp=14 block=0>
+print stacks(enemy, "Poison"); // expect: 0
+
+print apply(enemy, "Poison", 2); // expect: 2
+enemy "Slime" {}
+print stacks(enemy, "Poison"); // expect: 0

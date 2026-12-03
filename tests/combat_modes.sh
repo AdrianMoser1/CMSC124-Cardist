@@ -25,6 +25,12 @@ assert actions.count('play') == 3 and actions.count('checkpoint-restore') == 1
 assert actions[-1] == 'turn-end' and battle['output'] == normal.stdout.splitlines()
 assert '(card Jab (cost 1.0)' in tree.stdout and '(enemy Guard (hp 8.0)' in tree.stdout
 assert not tree.stderr
+main_tree = subprocess.run(launcher + ['--parse-script', 'examples/enemy_ai.crd'],
+                           check=True, capture_output=True, text=True)
+assert '(player (hp playerHp)' in main_tree.stdout
+assert '(artifact "Anchor" (effect (params owner)' in main_tree.stdout
+assert '(enemy "Cultist" (hp enemyHp)' in main_tree.stdout
+assert not main_tree.stderr
 
 denied = subprocess.run(launcher + ['--trace-combat', 'tests/lab5/author_cards.crd'],
                         check=True, capture_output=True, text=True)

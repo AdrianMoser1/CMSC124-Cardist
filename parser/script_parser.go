@@ -36,8 +36,6 @@ func (p *Parser) declaration() Stmt {
 		stmt = p.varDeclaration()
 	} else if p.match(scanner.TOKEN_FUNC) {
 		stmt = p.funDeclaration()
-	} else if p.match(scanner.TOKEN_CARD) {
-		stmt = p.cardDeclaration()
 	} else if p.check(scanner.TOKEN_ENEMY) && p.tokens[p.current+1].Type == scanner.TOKEN_IDENTIFIER {
 		p.advance()
 		stmt = p.enemyDeclaration()
@@ -99,6 +97,24 @@ func (p *Parser) statement() Stmt {
 	}
 	if p.match(scanner.TOKEN_TURN) {
 		return p.turnStatement()
+	}
+	if p.check(scanner.TOKEN_PLAYER) && p.tokens[p.current+1].Type == scanner.TOKEN_LEFT_BRACE {
+		p.advance()
+		return p.playerDeclaration()
+	}
+	if p.check(scanner.TOKEN_ENEMY) && p.tokens[p.current+1].Type == scanner.TOKEN_STRING {
+		p.advance()
+		return p.enemyDeclaration()
+	}
+	if p.match(scanner.TOKEN_CARD) {
+		return p.cardDeclaration()
+	}
+	if p.match(scanner.TOKEN_ARTIFACT, scanner.TOKEN_ELIXIR) {
+		return p.combatItemDeclaration()
+	}
+	if p.check(scanner.TOKEN_EFFECT) && p.tokens[p.current+1].Type == scanner.TOKEN_STRING {
+		p.advance()
+		return p.statusDeclaration()
 	}
 	if p.match(scanner.TOKEN_PRINT) {
 		return p.printStatement()

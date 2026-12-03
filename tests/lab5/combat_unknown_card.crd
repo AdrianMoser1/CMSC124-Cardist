@@ -1,0 +1,1 @@
+deck(player, "Missing", 1); // expect runtime error: Unknown card 'Missing'.

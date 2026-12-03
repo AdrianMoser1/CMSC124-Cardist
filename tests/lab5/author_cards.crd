@@ -1,3 +1,9 @@
+enemy "Dummy" { hp 40; }
+card "Strike" { cost 1; effect(target) { deal(target, 6); } }
+card "Defend" { cost 1; effect(target) { block(player, 5); } }
+deck(player, "Strike", 5);
+deck(player, "Defend", 5);
+
 func makeJab(damage) {
     card Jab {
         cost = 2;
@@ -28,11 +34,11 @@ turn {
     print play(player, hand(player, 0), enemy); // expect: true
     print energy(); // expect: 0
 }
-print enemy; // expect: <enemy hp=28 block=0>
+print enemy; // expect: <Dummy hp=28 block=0>
 
 turn {
     print play(player, third, enemy); // expect: true
     print play(player, hand(player, 4), enemy); // expect: true
     print player; // expect: <player hp=80 block=5>
 }
-print enemy; // expect: <enemy hp=19 block=0>
+print enemy; // expect: <Dummy hp=19 block=0>

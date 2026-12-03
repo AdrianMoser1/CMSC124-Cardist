@@ -1,0 +1,4 @@
+player {
+    hp 80;
+    hp 70; // expect error: Duplicate 'hp' field.
+}

@@ -36,10 +36,13 @@ type Evaluator struct {
 	// runtime errors on the correct line.
 	callSite scanner.Token
 
-	combatants  [2]*Entity
-	turnEnergy  *float64
-	combatTurns int
-	checkpoints map[string]combatCheckpoint
+	combatants    [2]*Entity
+	cards         map[string]Card
+	statusEffects map[string]*UserFunction
+	items         map[string]combatItem
+	turnEnergy    *float64
+	combatTurns   int
+	checkpoints   map[string]combatCheckpoint
 }
 
 func NewEvaluator() *Evaluator {
@@ -47,24 +50,32 @@ func NewEvaluator() *Evaluator {
 	for name, fn := range natives {
 		globals.Define(name, fn)
 	}
-	return &Evaluator{env: globals, callDepthLimit: defaultCallDepthLimit, combatants: defineCombatants(globals)}
+	return &Evaluator{
+		env:            globals,
+		callDepthLimit: defaultCallDepthLimit,
+		combatants:     defineCombatants(globals),
+		cards:          make(map[string]Card),
+		statusEffects:  make(map[string]*UserFunction),
+		items:          make(map[string]combatItem),
+	}
 }
 
 // Main evaluation entry point
 func (e *Evaluator) Evaluate(expr parser.Expr) (result any, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			if runtimeErr, ok := r.(*RuntimeError); ok {
-				err = runtimeErr
-			} else {
-				// A host-side bug must never reach the user as a Go stack trace.
-				// Report it as an error (exit 70) instead of re-panicking.
-				err = fmt.Errorf("Runtime error: internal evaluator failure: %v", r)
-			}
-		}
-	}()
-
+	defer recoverRuntimeError(&err)
 	return expr.Accept(e), nil
+}
+
+func recoverRuntimeError(err *error) {
+	if r := recover(); r != nil {
+		if runtimeErr, ok := r.(*RuntimeError); ok {
+			*err = runtimeErr
+		} else {
+			// A host-side bug must never reach the user as a Go stack trace.
+			// Report it as an error (exit 70) instead of re-panicking.
+			*err = fmt.Errorf("Runtime error: internal evaluator failure: %v", r)
+		}
+	}
 }
 
 // 0. Program (root): evaluate each child tree in source order.

@@ -1,0 +1,50 @@
+print player; // expect: <player hp=80 block=0>
+print enemy; // expect: <enemy hp=0 block=0>
+print draw(player, 1); // expect: 0
+
+var hp = 60;
+player { energy 1 + 1; hp hp; }
+enemy "Cultist" {
+    intent { deal(player, 6); }
+    hp 48;
+}
+print enemy; // expect: <Cultist hp=48 block=0>
+
+var created = 0;
+{
+    var damage = 4;
+    card "Strike" {
+        effect(target) {
+            deal(target, damage);
+            created = create(player, "Spark", 1);
+        }
+        cost 2;
+    }
+    damage = 6;
+}
+card "Spark" {}
+print deck(player, "Strike", 2); // expect: 2
+print hand(player, 0); // expect: nil
+print draw(player, 2); // expect: 2
+var first = hand(player, 0);
+var second = hand(player, 1);
+print first == second; // expect: false
+
+turn {
+    print energy(); // expect: 2
+    print play(enemy, first, player); // expect: false
+    print play(player, first, enemy); // expect: true
+    print energy(); // expect: 0
+    print created; // expect: 1
+    print hand(player, 0) == second; // expect: true
+    print play(player, first, enemy); // expect: false
+    print play(player, second, enemy); // expect: false
+    print energy(); // expect: 0
+    print hand(player, 0) == second; // expect: true
+    print hand(player, 1); // expect: <card Spark cost=0>
+    print play(player, hand(player, 1), enemy); // expect: true
+    print hand(player, 1); // expect: nil
+}
+print player; // expect: <player hp=54 block=0>
+print enemy; // expect: <Cultist hp=42 block=0>
+turn { print energy(); } // expect: 2

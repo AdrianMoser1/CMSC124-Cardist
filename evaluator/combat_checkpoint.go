@@ -16,6 +16,13 @@ func (en *Entity) cloneCombatState() Entity {
 	// Card instances are immutable. Keep their identities and copy the mutable piles.
 	state.deck = slices.Clone(en.deck)
 	state.hand = slices.Clone(en.hand)
+	state.artifacts = slices.Clone(en.artifacts)
+	state.elixirs = slices.Clone(en.elixirs)
+	state.statuses = make([]*statusStack, len(en.statuses))
+	for i, status := range en.statuses {
+		clone := *status
+		state.statuses[i] = &clone
+	}
 	return state
 }
 

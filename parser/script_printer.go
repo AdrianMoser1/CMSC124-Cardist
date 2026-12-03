@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"cardist/scanner"
 	"fmt"
 	"strings"
 )
@@ -72,11 +73,15 @@ func (p *AstPrinter) statementTree(stmt Stmt) string {
 	case *TurnStmt:
 		return tree("turn", p.statementTrees(stmt.Body)...)
 	case *CardStmt:
-		return tree("card", stmt.Name.Lexeme, tree("cost", p.Print(stmt.Cost)),
-			tree("effect", p.statementTrees(stmt.Effect)...))
+		return p.combatTree("card", stmt.Name, stmt.Cost, "effect", stmt.Effect)
 	case *EnemyStmt:
-		return tree("enemy", stmt.Name.Lexeme, tree("hp", p.Print(stmt.HP)),
-			tree("intent", p.statementTrees(stmt.Intent)...))
+		return p.combatTree("enemy", stmt.Name, stmt.HP, "intent", stmt.Intent)
+	case *PlayerStmt:
+		return tree("player", p.combatFieldTrees(stmt.Fields)...)
+	case *StatusStmt:
+		return tree("effect", p.statementTree(stmt.Effect))
+	case *CombatItemStmt:
+		return p.combatTree(stmt.Kind.Lexeme, stmt.Name, CombatField{}, "effect", stmt.Effect)
 	default:
 		panic(fmt.Sprintf("unsupported statement tree %T", stmt))
 	}
@@ -87,4 +92,31 @@ func tree(name string, parts ...string) string {
 		return "(" + name + ")"
 	}
 	return "(" + name + " " + strings.Join(parts, " ") + ")"
+}
+
+func (p *AstPrinter) combatFieldTrees(fields []CombatField) []string {
+	trees := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if field.Value != nil {
+			trees = append(trees, tree(field.Name.Lexeme, p.Print(field.Value)))
+		}
+	}
+	return trees
+}
+
+func (p *AstPrinter) combatTree(kind string, name scanner.Token, field CombatField, action string, fn *FunctionStmt) string {
+	parts := []string{name.Lexeme}
+	parts = append(parts, p.combatFieldTrees([]CombatField{field})...)
+	if fn != nil {
+		body := p.statementTrees(fn.Body)
+		if name.Type == scanner.TOKEN_STRING && len(fn.Params) > 0 {
+			params := make([]string, len(fn.Params))
+			for i, param := range fn.Params {
+				params[i] = param.Lexeme
+			}
+			body = append([]string{tree("params", params...)}, body...)
+		}
+		parts = append(parts, tree(action, body...))
+	}
+	return tree(kind, parts...)
 }

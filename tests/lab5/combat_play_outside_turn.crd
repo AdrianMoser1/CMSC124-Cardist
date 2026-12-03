@@ -1,0 +1,3 @@
+card "Strike" {}
+create(player, "Strike", 1);
+play(player, hand(player, 0), enemy); // expect runtime error: Can only play cards during a turn.

@@ -1,0 +1,1 @@
+apply(enemy, "Missing", 1); // expect runtime error: Unknown effect 'Missing'.
