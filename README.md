@@ -37,7 +37,7 @@ A fresh clone needs the Go version in `go.mod` (or newer) on PATH. `./build.sh` 
 
 ### Showcase
 
-Run `./run examples/enemy_ai.crd` after building. The fight cycles through enemy moves with a closure, chooses the player's response, and uses recursion to calculate poison damage.
+Run `./run examples/enemy_ai.crd` after building. The fight cycles through enemy moves with a closure, chooses the player's response, and uses recursion to estimate remaining poison damage.
 
 ## File extension
 
@@ -55,15 +55,15 @@ Every token type the scanner can emit, listed once. Names are the `TOKEN_` const
 | Arithmetic | `PLUS` `MINUS` `STAR` `SLASH` | the four arithmetic operators |
 | Comparison / logic | `BANG` `BANG_EQUAL` `EQUAL_EQUAL` `GREATER` `GREATER_EQUAL` `LESSER` `LESSER_EQUAL` | comparisons and logical negation |
 | Assignment | `EQUAL` | assignment, and `var x = 1;` style declarations |
-| Punctuation | `COMMA` `COLON` `SEMI_COLON` | `COMMA` for argument/parameter lists, `COLON` is scanned and reserved, and `SEMI_COLON` terminates simple statements |
+| Punctuation | `COMMA` `COLON` `SEMI_COLON` | `COMMA` for argument/parameter lists, `COLON` for switch labels, and `SEMI_COLON` terminates simple statements |
 | Literals | `IDENTIFIER` `STRING` `NUMBER` | names, text, and numbers |
-| General keywords | `VAR` `IF` `ELSE` `ELSEIF` `SWITCH` `WHILE` `FOR` `BREAK` `CONTINUE` `FUNC` `RETURN` `PRINT` `TRUE` `FALSE` `NIL` `AND` `OR` | general-purpose control flow and values |
+| General keywords | `VAR` `IF` `ELSE` `ELSEIF` `SWITCH` `CASE` `DEFAULT` `WHILE` `FOR` `BREAK` `CONTINUE` `FUNC` `RETURN` `PRINT` `TRUE` `FALSE` `NIL` `AND` `OR` | general-purpose control flow and values |
 | Domain keywords | `CARD` `ENERGY` `COST` `ENEMY` `INTENT` `ARTIFACT` `ELIXIR` `DEAL` `BLOCK` `APPLY` `DRAW` `BANISH` `TURN` `PLAYER` `EFFECT` | combat vocabulary (see design rationale) |
 | End | `EOF` | tells the parser where the input stops |
 
 ### Keywords
 
-All 32 keywords tokenize. The 18 marked scanner-only are reserved and have no executable behavior.
+All 34 keywords tokenize and have a role in the parser or evaluator. No keywords are scanner-only.
 
 | Keyword | Purpose |
 |---|---|
@@ -71,7 +71,9 @@ All 32 keywords tokenize. The 18 marked scanner-only are reserved and have no ex
 | if | conditional branch |
 | elseif | adds an alternate branch with its own condition |
 | else | last alternate branch |
-| switch | scanner-only |
+| switch | selects a branch by matching a value |
+| case | labels a branch with an expression to match |
+| default | labels the fallback branch |
 | while | loop |
 | true | boolean literal |
 | false | boolean literal |
@@ -82,23 +84,23 @@ All 32 keywords tokenize. The 18 marked scanner-only are reserved and have no ex
 | print | prints for user view |
 | return | return a value when from function |
 | for | looping with optional initializer, condition and increment |
-| break | scanner-only |
-| continue | scanner-only |
-| card | scanner-only |
-| energy | scanner-only |
-| cost | scanner-only |
-| enemy | scanner-only |
-| intent | scanner-only |
-| artifact | scanner-only |
-| elixir | scanner-only |
-| deal | scanner-only |
-| block | scanner-only |
-| apply | scanner-only |
-| draw | scanner-only |
-| banish | scanner-only |
-| turn | scanner-only |
-| player | scanner-only |
-| effect | scanner-only |
+| break | exits the nearest loop or switch |
+| continue | advances the nearest loop to its next iteration |
+| card | defines a card by name |
+| energy | sets energy in a player definition or reads current turn energy with `energy()` |
+| cost | sets a card's cost or reads it with `cost(card)` |
+| enemy | names the enemy combatant or starts an enemy definition |
+| intent | defines the enemy's end-of-turn action |
+| artifact | defines an item whose effect runs at the start of the player's turn when owned by the player |
+| elixir | defines an item with consumable charges |
+| deal | deals damage through `deal(target, n)` |
+| block | adds block through `block(target, n)` |
+| apply | adds status stacks through `apply(target, name, n)` |
+| draw | moves cards from draw pile to hand through `draw(target, n)` |
+| banish | removes a card from hand through `banish(target, card)` |
+| turn | runs a turn body with energy and combat hooks |
+| player | names the player combatant or starts a player definition |
+| effect | defines a named status or the effect of a card, artifact or elixir |
 
 ### Operators
 
@@ -123,7 +125,7 @@ All 32 keywords tokenize. The 18 marked scanner-only are reserved and have no ex
 | `(` `)` | LEFT_PAREN, RIGHT_PAREN | grouping |
 | `{` `}` | LEFT_BRACE, RIGHT_BRACE | blocks |
 | `,` | COMMA | separator in lists |
-| `:` | COLON | reserved |
+| `:` | COLON | ends a `case` or `default` label |
 | `;` | SEMI_COLON | required after simple statements in scripts and optional in --parse and --eval |
 
 ### Literals
@@ -158,7 +160,7 @@ All 32 keywords tokenize. The 18 marked scanner-only are reserved and have no ex
 
 - Whitespace significant: no, beyond separating tokens
 - Expression separation: the parser consumes a complete expression, optionally consumes one `;`, then starts the next expression. Newlines are whitespace, not separators. Use `;` between expressions to make boundaries explicit; `1 -2` is one subtraction expression, while `1; -2;` is two expressions.
-- Statement terminator: `;` is optional in `--parse` and `--eval`. Statement mode requires `;` after a variable declaration, `print`, `return`, or an expression statement.
+- Statement terminator: `;` is optional in `--parse` and `--eval`. Statement mode requires `;` after a variable declaration, `print`, `return`, `break`, `continue`, or an expression statement. The `hp`, `energy` and `cost` fields in combat definitions also end in `;`.
 - Block delimiters: braces `{ }`
 - Grouping delimiters: parentheses `( )`
 
@@ -201,14 +203,14 @@ Runtime errors print on stderr in the form `[line 3] Runtime error: Operands mus
 
 ### Error recovery
 
-After a syntax error the parser calls `synchronize()` to find where the next statement can start, then keeps parsing. Recovery is best effort and may skip some syntax errors. The token-skipping steps below apply when recovery starts before EOF and away from an open block's closing `}`. Recovery can also stop at a brace or EOF.
+When a syntax error interrupts a statement, the parser calls `synchronize()` to find where the next statement can start, then keeps parsing. Recovery is best effort and may skip some syntax errors. The token-skipping steps below apply when recovery starts before EOF and away from an open block's closing `}`. Recovery can also stop at a brace or EOF.
 
 - `synchronize()` always consumes at least one token first. A bad token can never be read twice, so recovery cannot loop forever or hit the harness 15-second limit.
 - It then drops tokens until it has just passed a `;`, or the next token is a statement-start keyword (`var`, `print`, `if`, `while`, `for`, `return`, `func`, and the other keywords listed in `synchronize()`).
 - Errors print to stderr as found. If there was any, the script exits 65 and nothing runs, so stdout stays empty.
 ## Grammar
 
-Cardist's expression grammar, in the textbook's `*`/`?`/`|` shorthand. Terminals are quoted; non-terminals aren't. The expression rules are ordered from lowest precedence (`assignment`) to highest (`primary`); each delegates to a tighter rule, which is what makes precedence a consequence of call order rather than a checked table.
+Cardist's script and expression grammar, in the textbook's `*`/`?`/`|` shorthand. Terminals are quoted; non-terminals aren't. The expression rules are ordered from lowest precedence (`assignment`) to highest (`primary`); each delegates to a tighter rule, which is what makes precedence a consequence of call order rather than a checked table.
 
 ```
 script      → declaration* EOF
@@ -216,16 +218,31 @@ declaration → funDecl | varDecl | statement
 funDecl     → "func" IDENTIFIER "(" parameters? ")" block
 parameters  → IDENTIFIER ( "," IDENTIFIER )*
 varDecl     → "var" IDENTIFIER ( "=" expression )? ";"
-statement   → ifStmt | whileStmt | forStmt | printStmt | returnStmt | block | exprStmt
+statement   → ifStmt | whileStmt | forStmt | switchStmt | breakStmt | continueStmt
+            | printStmt | returnStmt | block | exprStmt | turnStmt
+            | playerDecl | enemyDecl | cardDecl | statusDecl | artifactDecl | elixirDecl
 returnStmt  → "return" expression? ";"
 ifStmt      → "if" ifTail
 ifTail      → "(" expression ")" statement ( "elseif" ifTail | "else" statement )?
 whileStmt   → "while" "(" expression ")" statement
 forStmt     → "for" "(" ( varDecl | exprStmt | ";" )
               expression? ";" expression? ")" statement
+switchStmt  → "switch" "(" expression ")" "{" caseArm* ( defaultArm caseArm* )? "}"
+caseArm     → "case" expression ":" declaration*
+defaultArm  → "default" ":" declaration*
+breakStmt   → "break" ";"
+continueStmt → "continue" ";"
 block       → "{" declaration* "}"
 printStmt   → "print" expression ";"
 exprStmt    → expression ";"
+turnStmt    → "turn" block
+playerDecl  → "player" "{" ( "hp" expression ";" | "energy" expression ";" )* "}"
+enemyDecl   → "enemy" STRING "{" ( "hp" expression ";" | "intent" block )* "}"
+cardDecl    → "card" STRING "{" ( "cost" expression ";" | effectField )* "}"
+effectField → "effect" "(" parameters? ")" block
+statusDecl  → "effect" STRING "(" parameters ")" block
+artifactDecl → "artifact" STRING "{" effectField "}"
+elixirDecl  → "elixir" STRING "{" effectField "}"
 
 program     → ( expression ";"? )* EOF      // --parse, --eval and expression-mode REPL input
 
@@ -240,9 +257,11 @@ factor      → unary ( ( "/" | "*" ) unary )*
 unary       → ( "!" | "-" ) unary | call
 call        → primary ( "(" arguments? ")" )*
 arguments   → expression ( "," expression )*
-primary     → NUMBER | STRING | IDENTIFIER
+primary     → NUMBER | STRING | name
             | "true" | "false" | "nil"
             | "(" expression ")"
+name        → IDENTIFIER | "player" | "enemy" | "deal" | "block" | "draw"
+            | "energy" | "cost" | "banish" | "apply"
 ```
 Plain file execution uses script, whose variable declarations, print, return and expression statements require semicolons.
 print evaluates an expression and prints its value. An expression
@@ -265,6 +284,9 @@ and --eval, preserving the earlier labs' behavior.
   - Every clause is optional. An empty condition becomes `true`, so `for (;;)` can loop forever.
   - The outer block holds `init`, so a loop variable declared there is gone after the loop (`print i;` after it is `Undefined variable 'i'.` if no outer binding exists).
   - `init` is a `var` declaration, an expression statement, or just `;`.
+- `switch` evaluates its subject once, then checks `case` expressions in order with the same equality as `==`. It runs the first matching arm in its own scope, with no fall-through. An optional `default` can appear anywhere and runs only if no case matches.
+- `break;` exits the nearest loop or switch. `continue;` advances the nearest loop and still runs a `for` loop's increment. Inside a function or closure, the enclosing construct must be within that body.
+- Combat definition fields may appear in any order, once per field. `hp` is an ordinary identifier outside the field position. `player {` and `enemy "Name"` start definitions, while `player` and `enemy` can also be used as expressions.
 - `and` and `or` parse as ordinary `BinaryExpr` nodes. The short-circuit happens in the evaluator, which skips the right operand when the left already decides. `or` sits below `and`, so `a or b and c` is `a or (b and c)`.
 - `func` declares a named function. It is a declaration like `var`, and its
   name is an ordinary variable holding the function, so functions can be
@@ -299,7 +321,7 @@ and --eval, preserving the earlier labs' behavior.
 ### Declarations and assignment
 
 - `var` is legal at the top level of a script, inside a block (including a function body), and in a `for` initializer. It is not an expression, so `print var x;` and `1 + var x;` are syntax errors.
-- The assignment target is checked while parsing, not while running. The parser reads the left side as a normal expression first. If `=` follows, it accepts the left side only when it is a bare identifier. `1 = 2`, `a + b = c` and `(a) = 1` give `Invalid assignment target.` on stderr and exit 65, before any statement runs.
+- The assignment target is checked while parsing, not while running. The parser reads the left side as a normal expression first. If `=` follows, it accepts the left side only when it is a bare name. `1 = 2`, `a + b = c` and `(a) = 1` give `Invalid assignment target.` on stderr and exit 65, before any statement runs.
 
 ## Semantics
 
@@ -363,17 +385,17 @@ A function captures the environment where its declaration runs. Each call create
 ### Evaluation model
 The parser builds one tree per file. In expression mode, the root's children are the file's expressions in source order, and operand-bearing nodes (`UnaryExpr`, `BinaryExpr`, `GroupingExpr`) hold their operands as child nodes. Two visitors walk that same tree: `AstPrinter` (`--parse`) and `Evaluator` (`--eval` and the REPL). The evaluator is a post-order traversal: each node evaluates its children first, then does its own work, so `*` in `2 + 3 * 4` is computed before `+`. `and` / `or` are the exception, because they skip the right child when the left already decides the result. The root is `Program` in expression mode and `Script` in script mode.
 
-An expression's runtime error is raised as a `RuntimeError` carrying the relevant token (for the line number) and caught in exactly one place, `Evaluator.Evaluate`. The REPL prints it and continues; `--eval` prints it and exits 70.
+An expression's runtime error is raised as a `RuntimeError` carrying the relevant token (for the line number) and caught by `Evaluator.Evaluate`. Turn execution also catches errors raised by combat hooks. The REPL prints the error and continues; `--eval` prints it and exits 70.
 
 ### Value representation
-Every runtime value is Go's `any`, holding exactly one of `float64`, `string`, `bool`, `nil`, or a reference to a user-defined or native function. This is the uniform storage the evaluator returns. Go type switches (`v.(type)`) and type assertions are the runtime interrogation (`+` uses type assertions to choose between adding and concatenating). Arithmetic converts back out with a type assertion (`v.(float64)`). Go's `any` is the idiomatic answer here: it is Go's own uniform-storage type, so we don't need a hand-rolled tagged struct.
+Every runtime value is Go's `any`, holding exactly one of `float64`, `string`, `bool`, `nil`, or a reference to a user-defined function, native function, combatant or card. This is the uniform storage the evaluator returns. Go type switches (`v.(type)`) and type assertions are the runtime interrogation (`+` uses type assertions to choose between adding and concatenating). Arithmetic converts back out with a type assertion (`v.(float64)`). Go's `any` is the idiomatic answer here: it is Go's own uniform-storage type, so we don't need a hand-rolled tagged struct.
 
 ### Evaluation order
 Left to right, always. For an ordinary binary expression the left operand is fully evaluated, then the right, and only then are the operand types checked. Operands are evaluated before type checks, so the checks run on values, never on the tree. With functions that have side effects, this order is observable.
 
 ### Values and traversal
 
-Runtime values use Go `any`: numbers are `float64`, strings are `string`, booleans are `bool`, and `nil` represents absence. Function values hold references to user-defined or native functions. `Expr.Accept` and visitor methods return `any` so the AST printer can return text while the evaluator returns runtime values. Operators retain their scanner token, including `Line`, for diagnostics.
+Runtime values use Go `any`: numbers are `float64`, strings are `string`, booleans are `bool`, and `nil` represents absence. Function values hold references to user-defined or native functions. Combatant and card values also hold references. `Expr.Accept` and visitor methods return `any` so the AST printer can return text while the evaluator returns runtime values. Operators retain their scanner token, including `Line`, for diagnostics.
 
 The evaluator walks each expression AST recursively. Literals return their value; grouping returns its inner value. Unary operators evaluate their operand first. Ordinary binary operators evaluate the left operand, then the right, then apply the operator. Program expressions run in source order.
 
@@ -385,7 +407,7 @@ The evaluator walks each expression AST recursively. Literals return their value
 | `-`, `*`, `/` | Require two numbers. Division by zero is a runtime error. |
 | Unary `-` | Requires a number and negates it. |
 | `<`, `<=`, `>`, `>=` | Require two numbers and return a boolean. |
-| `==`, `!=` | Compare values of matching types; unlike types are unequal. `nil == nil` is true. Strings compare by content. Functions compare by identity. |
+| `==`, `!=` | Compare values of matching types; unlike types are unequal. `nil == nil` is true. Strings compare by content. Functions, combatants and cards compare by identity. |
 | `!` | Negates the operand's truthiness. |
 | `and` | Returns the left operand if falsey; otherwise evaluates and returns the right operand. |
 | `or` | Returns the left operand if truthy; otherwise evaluates and returns the right operand. |
@@ -400,6 +422,8 @@ Only `false` and `nil` are falsey. Everything else, including `0` and `""`, is t
 | boolean | `true` / `false` | |
 | nil | `nil` | |
 | native function | `<native fn>` | `print clock;` |
+| combatant | `<name hp=N block=N>` | `<enemy hp=0 block=0>` |
+| card | `<card name cost=N>` | `<card Strike cost=1>` |
 
 One function, `FormatValue` in `evaluator/printer.go`, is used by both `--eval` and the REPL, so the two cannot disagree. `--parse` is unchanged and still prints numbers with a decimal point (`6.0`), because it prints tree nodes, not computed values.
 
@@ -415,14 +439,100 @@ Natives are Go code behind the same `Callable` interface user functions use, so 
 | `deal(target, n)` | 2 | number | Block soaks damage first, then HP drops (never below 0). Returns the HP actually lost. |
 | `block(target, n)` | 2 | number | Adds block. Returns the block now held. |
 | `draw(target, n)` | 2 | number | Moves up to `n` cards from the draw pile to the hand. Returns how many moved. |
+| `deck(owner, name, n)` | 3 | number | Adds `n` copies of a named card to the owner's draw pile. Returns how many were added. |
+| `create(owner, name, n)` | 3 | number | Adds `n` copies of a named card directly to the owner's hand. Returns how many were added. |
+| `play(owner, card, target)` | 3 | boolean | During a turn, spends the card's cost, removes it from the owner's hand and runs its effect on the target. Returns `false` if the card is absent from that hand or energy is insufficient. |
+| `hand(target, i)` | 2 | card or `nil` | Reads the card at zero-based hand index `i`, or returns `nil` if the index is out of range. |
+| `cost(card)` | 1 | number | Returns the card's energy cost. |
+| `banish(target, card)` | 2 | boolean | Removes that copy from the target's hand. Returns `true` if it was present. |
+| `energy()` | 0 | number | Returns remaining energy during the current turn. |
+| `spend(n)` | 1 | boolean | Spends `n` energy during the current turn. Returns `false` if energy is insufficient. |
+| `apply(target, name, n)` | 3 | number | Adds `n` stacks of a named status and returns the resulting stack count. |
+| `stacks(target, name)` | 2 | number | Returns the count of a named status, or 0 if the target has no stacks of it. |
+| `obtain(owner, name)` | 2 | boolean | Gives the owner an artifact or one elixir charge. Returns `false` for an artifact the owner already has. |
+| `use(owner, name, target)` | 3 | boolean | Consumes one elixir charge and runs its effect on the target. Returns `false` if the owner has no charge. |
 
-`target` is the built-in `player` or `enemy` (printed as `<enemy hp=40 block=0>`). `n` must be a whole number, zero or more. `deal`, `block`, `draw`, `player` and `enemy` stay reserved words; the parser accepts them as names so they can be used like the other natives.
+`target` and `owner` take the `player` or `enemy` combatant value. Combat amounts `n` and hand indices must be whole numbers, zero or more. `deal`, `block`, `draw`, `energy`, `cost`, `banish`, `apply`, `player` and `enemy` stay reserved words; the parser accepts them as names in expressions.
 
 In script files, output stays the `print` statement. No native writes to stdout, so `print str(5) + " hp";` prints `5 hp`. A wrong argument count is the usual runtime error, for example `Expected 0 arguments but got 1.` for `clock(1)`.
 
-### Combat vocabulary
+### Combat
 
-Scripts track combat state with their own variables and functions. The scanner reserves `player` and `enemy`, and the parser does not recognize them as combatants or accept enemy definition blocks. `deal(target, n)`, `block(target, n)` and `draw(target, n)` are unavailable as natives. `deal 6 to enemy` is also unsupported.
+Each script has one player and one enemy, available as `player` and `enemy`. Both start with empty hands and draw piles. The player starts with 80 HP and 3 energy per turn. Use `player { hp 30; energy 2; }` to set those values. Omitted fields use the defaults, so `player {}` sets both back to their defaults. The enemy starts with 0 HP. An `enemy "Name" { ... }` definition sets its name, HP and intent, and clears its block, statuses, artifacts and elixir charges. Omitted enemy HP defaults to 0. The `hp`, `energy` and `cost` expressions run when their definitions execute and must produce whole numbers, zero or more.
+
+`card "Name" { ... }` registers a card by name. Cost defaults to 0 and a card without an effect can still be played. `deck(player, "Name", n)` adds distinct copies to the draw pile, and `create(player, "Name", n)` adds them straight to the hand for token cards. `play(player, card, target)` works only during a turn and removes the card from the hand when played. A card, artifact or elixir's `effect` block receives one argument. For example, `effect()` parses, but playing a card with that effect raises `Expected 0 arguments but got 1.` Effect and intent bodies capture their defining scope like functions.
+
+`effect "Name" (target, stacks) { ... }` defines a status. `apply(target, "Name", n)` adds stacks, and `stacks(target, "Name")` reads their count. Both require a defined status name. Each status tick receives the combatant and its current stack count, then removes one stack after the effect runs. A status expires at zero. A new status applied during a tick becomes eligible on the following turn.
+
+`artifact "Name" { effect(owner) { ... } }` defines a reusable item. `elixir "Name" { effect(target) { ... } }` defines a consumable. `obtain` grants an artifact once per owner or adds one elixir charge per call. `use` spends a charge and works outside turns too. Using an artifact with `use` or passing an unknown item name is a runtime error. Artifact and elixir names cannot overlap.
+
+`turn { ... }` sets the player's energy, runs the player's artifacts in obtain order, then runs the body in a fresh scope. On normal completion or a `return`, `break` or `continue` out of the body, the end hooks run in order.
+
+1. Clear enemy block.
+2. Run the enemy's `intent` if one is defined and the enemy has positive HP.
+3. Tick statuses on the player, then on the enemy, in application order for each combatant.
+4. Clear player block.
+
+Energy is available during both sets of hooks. Enemy block gained during intent can soak status damage and carry into the next turn. A runtime error aborts the remaining turn work, so an error in an artifact or the body skips the end hooks. Turns cannot nest, including inside hooks.
+
+#### Worked example
+
+Save this as `combat.crd` and run `./run combat.crd`. The Cultist alternates between attacking and blocking. Ignite creates the Spark token directly in the player's hand.
+
+```
+player { hp 30; energy 2; }
+
+card "Spark" { cost 0; effect(target) { deal(target, 3); } }
+card "Ignite" {
+    cost 1;
+    effect(target) { deal(target, 2); create(player, "Spark", 1); }
+}
+card "Venom" { cost 1; effect(target) { apply(target, "Poison", 2); } }
+effect "Poison" (target, stacks) { deal(target, stacks); }
+artifact "Anchor" { effect(owner) { block(owner, 3); } }
+elixir "Fire Potion" { effect(target) { deal(target, 4); } }
+
+{
+    var attack = true;
+    enemy "Cultist" {
+        hp 40;
+        intent {
+            if (attack) deal(player, 5);
+            else block(enemy, 4);
+            attack = !attack;
+        }
+    }
+}
+
+deck(player, "Ignite", 1);
+deck(player, "Venom", 1);
+obtain(player, "Anchor");
+obtain(player, "Fire Potion");
+
+turn {
+    draw(player, 2);
+    play(player, hand(player, 0), enemy); // Ignite, leaving Venom then Spark
+    play(player, hand(player, 1), enemy); // Spark
+    play(player, hand(player, 0), enemy); // Venom
+}
+print player;
+print enemy;
+print stacks(enemy, "Poison");
+
+turn { use(player, "Fire Potion", enemy); }
+print player;
+print enemy;
+print stacks(enemy, "Poison");
+```
+
+```
+<player hp=28 block=0>
+<Cultist hp=33 block=0>
+1
+<player hp=28 block=0>
+<Cultist hp=29 block=3>
+0
+```
 
 ### Deep recursion
 
@@ -453,19 +563,19 @@ Short-circuiting, and they return the deciding operand rather than a boolean: `n
 Division by zero is a runtime error: `[line N] Runtime error: Division by zero.`, exit 70 in file mode. We rejected the IEEE 754 route (printing `Infinity`) because Cardist scripts compute damage, block and costs. An `Infinity` or `NaN` would flow silently into a later calculation, while an error points at the faulty line immediately.
 
 ### Internal failures
-If the evaluator itself hits an unexpected Go panic during expression evaluation, it is caught at the single `Evaluate` entry point and reported as a runtime error (exit 70 in file mode) instead of a stack trace.
+If the evaluator itself hits an unexpected Go panic during expression evaluation or a combat hook, it reports a runtime error (exit 70 in file mode) instead of a stack trace.
 
 ### Statement terminator and identifiers
 In `--eval`, a `;` after an expression is optional; the parser consumes it if present, so each expression in a file is evaluated and printed in source order. Most test files in `tests/lab3` end expressions in `;` for readability.
 
 ### Errors and execution
 
-File mode scans and parses the whole file before evaluation. A lexical or syntax error produces diagnostics on stderr, no stdout, and exit 65. A runtime error stops execution at the first failing expression, reports `[line N] Runtime error: <message>` on stderr, and exits 70. Values printed before that runtime error remain on stdout; subsequent expressions do not run.
+File mode scans and parses the whole file before evaluation. A lexical or syntax error produces diagnostics on stderr, no stdout, and exit 65. A runtime error stops execution, reports `[line N] Runtime error: <message>` on stderr, and exits 70. Values printed before that runtime error remain on stdout; subsequent code does not run.
 
 Type errors report `Operand must be a number.`, `Operands must be numbers.`, or, for `+`, `Operands must be two numbers or two strings.` Division by zero reports `Division by zero.` The REPL reports errors, abandons the rest of the current input line, and accepts the next line.
 
 ## Design rationale
-Keywords split into two tiers: general-purpose control flow (`var`, `if`, `while`) and combat-domain vocabulary (`card`, `enemy`, `artifact`, `intent`, `deal`, `apply`). The domain tier is deliberately close to how PVE card games UI describes things — "deal 6 damage," "apply 2 weak"  so a rules author's script reads like a card's actual tooltip. `intent` was included to dictate what would the enemy do in the next turn given a unique cyclical actions per enemy, it's cheap to reserve as a keyword now and expensive to retrofit into existing tests once card scripts already use `intent` as a bare identifier. `elixir` and `artifact` share most of ‘card’'s shape (a name, a cost or trigger condition, and an effect block) but are kept as separate keywords rather than folded into one generic `item` block, since the design would treat trigger timing differently enough that conflating them now would make Lab 2's grammar harder to write correctly.
+Keywords split into two tiers: general-purpose control flow (`var`, `if`, `while`) and combat-domain vocabulary (`card`, `enemy`, `artifact`, `intent`, `deal`, `apply`). The domain tier is deliberately close to how PVE card games UI describes things — "deal 6 damage," "apply 2 weak"  so a rules author's script reads like a card's actual tooltip. `intent` was included to dictate what the enemy does at the end of the turn, it's cheap to reserve as a keyword now and expensive to retrofit into existing tests once card scripts already use `intent` as a bare identifier. `elixir` and `artifact` share most of ‘card’'s shape (a name and an effect block) but are kept as separate keywords rather than folded into one generic `item` block, since the design would treat trigger timing differently enough that conflating them now would make Lab 2's grammar harder to write correctly.
 
 Strings are single-line so an unterminated string is caught at the end of its own line rather than swallowing the rest of the file, which keeps error line numbers honest.
 
@@ -511,9 +621,9 @@ Error tests are one case per file, and the annotation holds only the message, ne
 
 ```
 card "Strike" {
-  cost = 1
-  effect {
-    deal 6 to enemy
+  cost 1;
+  effect(target) {
+    deal(target, 6);
   }
 }
 ```
@@ -522,7 +632,7 @@ card "Strike" {
 same way — `intent`, `if`, `turn`, `player`, and comparison operators
 all resolve to their own token types.)
 
-The Strike example only demonstrates tokenization.
+Running this script registers the Strike card.
 
 Output (`--tokenize` on just the "Strike" card above):
 
@@ -531,14 +641,20 @@ Token(type=CARD, lexeme=card, literal=null, line=1)
 Token(type=STRING, lexeme="Strike", literal=Strike, line=1)
 Token(type=LEFT_BRACE, lexeme={, literal=null, line=1)
 Token(type=COST, lexeme=cost, literal=null, line=2)
-Token(type=EQUAL, lexeme==, literal=null, line=2)
 Token(type=NUMBER, lexeme=1, literal=1, line=2)
+Token(type=SEMI_COLON, lexeme=;, literal=null, line=2)
 Token(type=EFFECT, lexeme=effect, literal=null, line=3)
+Token(type=LEFT_PAREN, lexeme=(, literal=null, line=3)
+Token(type=IDENTIFIER, lexeme=target, literal=null, line=3)
+Token(type=RIGHT_PAREN, lexeme=), literal=null, line=3)
 Token(type=LEFT_BRACE, lexeme={, literal=null, line=3)
 Token(type=DEAL, lexeme=deal, literal=null, line=4)
+Token(type=LEFT_PAREN, lexeme=(, literal=null, line=4)
+Token(type=IDENTIFIER, lexeme=target, literal=null, line=4)
+Token(type=COMMA, lexeme=,, literal=null, line=4)
 Token(type=NUMBER, lexeme=6, literal=6, line=4)
-Token(type=IDENTIFIER, lexeme=to, literal=null, line=4)
-Token(type=ENEMY, lexeme=enemy, literal=null, line=4)
+Token(type=RIGHT_PAREN, lexeme=), literal=null, line=4)
+Token(type=SEMI_COLON, lexeme=;, literal=null, line=4)
 Token(type=RIGHT_BRACE, lexeme=}, literal=null, line=5)
 Token(type=RIGHT_BRACE, lexeme=}, literal=null, line=6)
 Token(type=EOF, lexeme=, literal=null, line=7)
@@ -551,14 +667,12 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 - Decimals must have a present whole number followed by '.' then at least one digit after it(Defense mechanism; poka-yoke)
 - If a file has any lexical error, no tokens are printed for it: the whole file is rejected ("nothing about a rejected file belongs on stdout").
 - No block comments.
-- `enemy`/`intent`/`artifact`/`elixir` are reserved keywords but their
-  runtime semantics are unimplemented.
 - Numeric overflow can yield `Infinity`. Arithmetic on infinite amounts, such as `Infinity - Infinity`, can leave script-managed combat stats as `NaN`.
 - The REPL reads one line per entry, so a block has to fit on one line there.
 - The call-depth setting is capped at 10000 to limit growth of the host stack.
-- `player` (80 HP, 10 cards in the draw pile) and `enemy` (40 HP) have fixed starting stats. Piles are counts, not cards, and block never expires until `turn` blocks exist.
+- Played and banished cards leave the hand permanently. Draws stop when the draw pile is empty.
 - `turn`, `block`, `card`, `enemy`, `player` and the other domain keywords are
-  reserved, so they can't be used as variable names.
+  reserved, so they can't be declared with `var` or used as parameter names.
 
 ## Changelog
 
@@ -570,6 +684,7 @@ Token(type=EOF, lexeme=, literal=null, line=7)
 | Lab 4 | Statements and state: `print` and expression statements, `var` declarations, variable lookup, assignment with parse-time target check. Plain `./run <file>` executes a script. The parser attempts to recover at statement boundaries before exit 65. |
 | Lab 5 | Control flow and functions: `for` (desugared to `while` in the parser), `elseif`, short-circuit `and`/`or`, function calls with arity checks, native functions including `clock`, `str` and `setCallDepthLimit`, and a call-depth guard that defaults to 1000. |
 | Lab 5 audit | Aligned the README with the interpreter, documented the showcase and test commands, and added coverage for live closure lookup and REPL recovery after a failed function call. |
+| Playable combat | Added player, enemy, card, status, artifact and elixir definitions, card play and token cards, and turn hooks for artifacts, enemy intent and status ticks. |
 
 ## Bug log
 

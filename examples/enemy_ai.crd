@@ -3,7 +3,7 @@
 //
 // - the enemy's plan is a closure: it remembers which step it is on
 // - the player picks a card each round by reacting to that plan
-// - poison damage is added up with a recursive function
+// - a recursive function estimates how much poison damage is still scheduled
 // - the fight is a while loop that stops when either side drops
 
 // Returns a function that cycles 1, 2, 3, 1, 2, 3, ...
@@ -24,14 +24,7 @@ func planName(move) {
     return "enemy powers up";
 }
 
-// React to what the enemy is about to do.
-func chooseCard(move) {
-    if (move == 1) return "guard";    // block the hit
-    if (move == 2) return "poison";   // poison goes through its defense
-    return "strike";                  // hit hard while it powers up
-}
-
-// Poison ticks n, then n - 1, ... down to 1.
+// Poison ticks n, then n - 1, ... down to 1. Block can absorb some of it.
 func poisonTotal(n) {
     if (n <= 0) return 0;
     return n + poisonTotal(n - 1);
@@ -40,31 +33,58 @@ func poisonTotal(n) {
 var playerHp = 30;
 var enemyHp = 45;
 var enemyStrength = 6;
+player { hp playerHp; energy 2; }
+
+// Track HP lost for the fight loop. The combatants handle damage and block.
+func hurtEnemy(target, amount) {
+    enemyHp = enemyHp - deal(target, amount);
+}
+
+card "Guard" { cost 1; effect(owner) { block(owner, 6); } }
+card "Venom" { cost 1; effect(target) { apply(target, "Poison", 4); } }
+card "Strike" { cost 1; effect(target) { hurtEnemy(target, 8); } }
+effect "Poison" (target, stacks) { hurtEnemy(target, stacks); }
+artifact "Anchor" { effect(owner) { block(owner, 2); } }
+elixir "Fire Potion" { effect(target) { hurtEnemy(target, 10); } }
+
 var nextMove = makePlan();
+var move = nextMove();
+enemy "Cultist" {
+    hp enemyHp;
+    intent {
+        if (move == 1) playerHp = playerHp - deal(player, enemyStrength);
+        elseif (move == 2) block(enemy, 4);
+        else enemyStrength = enemyStrength + 3;
+        move = nextMove();
+    }
+}
+
+func chooseCard(move) {
+    if (move == 1) return "Guard";
+    if (move == 2 and poisonTotal(stacks(enemy, "Poison")) < enemyHp) return "Venom";
+    return "Strike";
+}
+
+obtain(player, "Anchor");
+obtain(player, "Fire Potion");
 var round = 0;
 
 while (playerHp > 0 and enemyHp > 0) {
     round = round + 1;
-    var move = nextMove();
-    var play = chooseCard(move);
-    var guard = 0;
+    var choice = chooseCard(move);
+    var target = enemy;
+    if (choice == "Guard") target = player;
 
-    if (play == "strike") enemyHp = enemyHp - 10;
-    elseif (play == "poison") enemyHp = enemyHp - poisonTotal(4);
-    else guard = 8;
-
-    if (move == 1) {
-        var hit = enemyStrength - guard;
-        if (hit > 0) playerHp = playerHp - hit;
-    } elseif (move == 3) {
-        enemyStrength = enemyStrength + 3;
+    print "Round " + str(round) + " (" + planName(move) + ")";
+    print "Play " + choice;
+    turn {
+        deck(player, choice, 1);
+        draw(player, 1);
+        play(player, hand(player, 0), target);
+        if (round == 3) use(player, "Fire Potion", enemy);
     }
-
-    print round;
-    print planName(move);
-    print play;
-    print enemyHp;
-    print playerHp;
+    print enemy;
+    print player;
 }
 
 if (enemyHp <= 0) print "you win"; else print "you lose";
